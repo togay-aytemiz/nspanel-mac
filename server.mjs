@@ -239,6 +239,10 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
   async function recorder(command, info) {
     const status = info?.wispr?.status
     if (!['pause','resume','stop'].includes(command)) fail(400,'Geçersiz kayıt işlemi.')
+    if (command === 'stop' && status === 'dictation')
+      fail(409,'Wispr’da toplantı notunu açıp tekrar dene.')
+    if (command !== 'stop' && info?.wispr?.canPause === false)
+      fail(409,'Bu kayıtta duraklatma kullanılamıyor.')
     if (!['notetaker','paused'].includes(status) ||
         (command === 'pause' && status !== 'notetaker') || (command === 'resume' && status !== 'paused'))
       fail(409,'Wispr kaydının durumunu kontrol et.')

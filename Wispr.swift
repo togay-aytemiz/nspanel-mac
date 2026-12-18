@@ -72,10 +72,69 @@ func recorderMenu() -> [(label: String, item: AXUIElement)] {
         return (title(item).lowercased(), item)
     }
 }
+// Flow 1.6 keeps Start Notetaker in the menu during capture. Its floating
+// bar and active note expose different accessible names for the same action.
+func meetingStopLabel(_ name: String) -> Bool {
+    ["Stop Notetaker", "Stop listening", "Notetaker'ı durdur", "Dinlemeyi durdur"]
+        .contains(name.replacingOccurrences(of: "’", with: "'"))
+}
+func meetingStopButton(_ node: AXUIElement) -> Bool {
+    guard attr(node,"AXRole") as String? == "AXButton",
+          attr(node,"AXHidden") as Bool? != true else { return false }
+    return (meetingStopLabel(attr(node,"AXDescription") ?? "") || meetingStopLabel(title(node))) && pressable(node)
+}
+func stopButton() -> AXUIElement? {
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+    guard apps.count == 1 else { return nil }
+    let root = AXUIElementCreateApplication(apps[0].processIdentifier)
+    let windows: [AXUIElement] = attr(root,"AXWindows") ?? []
+    // Prefer the floating bar. Skip note text, links, tables and menus.
+    func width(_ w: AXUIElement) -> CGFloat {
+        var size = CGSize.zero
+        if let v: AXValue = attr(w,"AXSize") { AXValueGetValue(v,.cgSize,&size) }
+        return size.width
+    }
+    let containers: Set<String> = ["AXWindow","AXGroup","AXWebArea","AXScrollArea","AXSplitGroup","AXTabGroup","AXToolbar","AXUnknown"]
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.75
+    var remaining = 550
+    func find(_ node: AXUIElement, depth: Int) -> AXUIElement? {
+        guard depth < 32, remaining > 0, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+        remaining -= 1
+        let role: String = attr(node,"AXRole") ?? ""
+        if role == "AXButton" { return meetingStopButton(node) ? node : nil }
+        guard containers.contains(role) else { return nil }
+        for child in children(node).prefix(60) {
+            if let match = find(child, depth:depth+1) { return match }
+        }
+        return nil
+    }
+    for window in windows.sorted(by:{width($0) < width($1)}) {
+        if let button = find(window, depth:0) { return button }
+    }
+    return nil
+}
+func explicitDictation() -> Bool {
+    let commands: Set<String> = ["stop dictation", "cancel dictation", "finish dictation"]
+    return items("File").contains { commands.contains(title($0).lowercased()) && pressable($0) }
+}
+func stopFromWindow() -> String {
+    guard let button = stopButton(), wisprInput() == true, !explicitDictation(),
+          meetingStopButton(button) else { return "unavailable" }
+    guard AXUIElementPerformAction(button,kAXPressAction as CFString) == .success else { return "unverified" }
+    // The menu is static. Require the input to actually close after pressing.
+    for _ in 0..<16 {
+        Thread.sleep(forTimeInterval:0.12)
+        if wisprInput() == false && !meetingStopButton(button) { return "stopped" }
+    }
+    return "unverified"
+}
 func control(_ command: Recorder) -> String {
     guard AXIsProcessTrusted() else { return "permission" }
     guard NSRunningApplication.runningApplications(withBundleIdentifier: bundle).count == 1 else { return "unavailable" }
     let menu = recorderMenu()
+    if command == .stop && !hasRecorderControls(menu.map(\.label)) {
+        return stopFromWindow()
+    }
     guard command.accepts(menu.map(\.label)),
           let entry = menu.first(where: { command.labels.contains($0.label) }) else { return "unavailable" }
     let current = recorderMenu()
@@ -130,13 +189,16 @@ struct Snapshot: Encodable {
     let menu: String
 }
 
-func classify(_ labels: Set<String>, mic: Bool?, dictating: Bool) -> Snapshot {
+func classify(_ labels: Set<String>, mic: Bool?, dictating: Bool, stopButton: Bool = false) -> Snapshot {
     // Resume takes priority over Stop, which remains enabled while paused.
     if !labels.isDisjoint(with: Recorder.resume.labels) {
         return Snapshot(status: "paused", mic: mic, menu: "paused")
     }
     if !labels.isDisjoint(with: Recorder.pause.labels) || !labels.isDisjoint(with: Recorder.stop.labels) {
         return Snapshot(status: "notetaker", mic: mic, menu: "recording")
+    }
+    if stopButton && mic == true && !dictating {
+        return Snapshot(status: "notetaker", mic: mic, menu: "bar")
     }
     let ready = labels.contains("start notetaker")
     let menu = ready ? "ready" : "unknown"
@@ -146,14 +208,15 @@ func classify(_ labels: Set<String>, mic: Bool?, dictating: Bool) -> Snapshot {
     return Snapshot(status: ready && mic == false ? "idle" : "unavailable", mic: mic, menu: menu)
 }
 
-func status() -> Snapshot {
+func status(controls: Bool) -> Snapshot {
     guard AXIsProcessTrusted(), !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty else {
         return Snapshot(status: "unavailable", mic: nil, menu: "unknown")
     }
-    let commands: Set<String> = ["stop dictation", "cancel dictation", "finish dictation"]
-    let dictating = items("File").contains { commands.contains(title($0).lowercased()) && pressable($0) }
+    let dictating = explicitDictation()
     let labels = Set(items().filter(pressable).map { title($0).lowercased() })
-    return classify(labels, mic: wisprInput(), dictating: dictating)
+    let mic = wisprInput()
+    let button = controls && mic == true && !dictating && !hasRecorderControls(Array(labels)) && stopButton() != nil
+    return classify(labels, mic:mic, dictating:dictating, stopButton:button)
 }
 
 func run()->String {
@@ -183,8 +246,9 @@ func run()->String {
     return "unavailable"
 }
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(),0.2)
-if Array(CommandLine.arguments.dropFirst()) == ["--status"] {
-    if let json = try? JSONEncoder().encode(status()) {
+let args = Array(CommandLine.arguments.dropFirst())
+if args == ["--status"] || args == ["--controls"] {
+    if let json = try? JSONEncoder().encode(status(controls:args == ["--controls"])) {
         print(String(decoding: json, as: UTF8.self))
     } else {
         print(#"{"status":"unavailable","menu":"unknown"}"#)

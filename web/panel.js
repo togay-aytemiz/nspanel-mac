@@ -273,7 +273,7 @@ for(let i=0;i<66;i++){
  bar.style.animationDelay=(-i*.17)+'s'
  $('wave').appendChild(bar)
 }
-function noteSheet(){openSheet('recording','Telefon notu','wispr')}
+function noteSheet(){openSheet('recording','Toplantı notu','wispr')}
 function phoneTick(mode,duration){
  const recording=mode==='notetaker'||mode==='paused',paused=mode==='paused'
  if(recording){
@@ -282,6 +282,7 @@ function phoneTick(mode,duration){
   noticeUntil=0
   $('recordTime').textContent=duration
   $('sheet').classList.toggle('paused',paused)
+  $('holdNote').hidden=live.wispr.canPause===false
   $('holdNote').querySelector('span').textContent=paused?'Sürdür':'Duraklat'
   $('noteIcon').setAttribute('d',paused?'M6 3L21 12 6 21Z':'M5 4h5v16H5ZM14 4h5v16h-5Z')
   $('recordHint').textContent=(paused?'Not alma duraklatıldı.':'Wispr not alıyor.')+(timer&&timer.pausedBy==='wispr'?' Odak sayacı bekliyor.':'')

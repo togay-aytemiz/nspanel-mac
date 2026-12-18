@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
+import { createLive } from '../live.mjs'
 import { createMasa } from '../server.mjs'
 
 const app = { type:'app', id:'com.microsoft.teams2' }
@@ -349,6 +350,29 @@ test('Wispr açılmazsa özgün sayaç geri gelir ve geçersiz medya başlatılm
   assert.deepEqual((await state()).timer,before)
   assert.equal((await state()).canReturn,false)
   assert.equal((await panel('/api/return',{})).status,409)
+})
+
+test('Notu bitir sabit Start menüsünde yalnız doğrulanan Wispr düğmesini kullanır',async t=>{
+  let visible=true
+  const live=createLive({clock:()=>at,readMusic:async()=>({}),readCode:async()=>({}),
+    readMeeting:()=>({started:at-30000,capturing:true}),
+    runner:async(name,args)=>{
+      if(name==='Away')return {locked:false}
+      if(name!=='Wispr')return {}
+      if(visible&&args[0]==='--controls')return {status:'notetaker',menu:'bar',mic:true}
+      return {status:'dictation',menu:'ready',mic:true}
+    }})
+  const {state,panel,actions}=await desk(t,{live})
+  const stop=()=>panel('/api/recorder',{command:'stop'})
+  const display=(await state()).live.wispr
+  assert.equal(display.status,'notetaker')
+  assert.equal(display.canPause,false)
+  const result=await stop()
+  assert.equal(result.status,200,JSON.stringify(result.data))
+  assert.equal((await panel('/api/recorder',{command:'pause'})).status,409)
+  visible=false
+  assert.equal((await stop()).status,409)
+  assert.deepEqual(actions,[{type:'recorder',command:'stop'}])
 })
 
 test('Sadece Notetaker durumuna uygun komut geçer, dikteye komut iletilmez',async t=>{

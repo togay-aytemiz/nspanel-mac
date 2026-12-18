@@ -82,7 +82,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     if(!bundle)throw Error('Masa Paneli kurulu değil.')
     const file=name==='Host'?'MacOS/MasaPaneli':'Helpers/'+name
     const path=['Outlook','Wispr','Away'].includes(name)?fileURLToPath(new URL('./'+name,import.meta.url)):join(bundle,'Contents',file)
-    const {stdout}=await execute(path,args,{timeout:['Wispr','Away'].includes(name)?950:args.includes('--request')?90000:4500})
+    const {stdout}=await execute(path,args,{timeout:args[0]==='--controls'?1800:['Wispr','Away'].includes(name)?950:args.includes('--request')?90000:4500})
     return JSON.parse(stdout)
   }
   const blank=()=>({teams:{...noCall},spotify:{status:'idle'},calendar:{status:'loading',start:null,meetings:[]},
@@ -149,7 +149,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     else if(meta)elapsedMs=at-meta.started
     if(Number.isFinite(raw.elapsedMs)&&raw.elapsedMs>=0)elapsedMs=raw.elapsedMs
     sessionStart=meta?.started??(same?sessionStart:null)
-    return {status,at,elapsedMs}
+    return {status,at,elapsedMs,...(raw.status==='dictation'?{canPause:false}:{})}
   }
   function checkLock(){
     update('locked',450,async()=>{
@@ -186,9 +186,9 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     const source=snapshot
     let wispr,calendar
     if(kind==='wispr'){
-      let status
-      try{status=(await native('Wispr',['--status'])).status}catch{}
-      wispr={status:status||'unavailable'}
+      let raw
+      try{raw=await native('Wispr',['--controls'])}catch{}
+      wispr={status:raw?.status||'unavailable',...(raw?.menu==='bar'?{canPause:false}:{})}
       next.wispr=0
     }
     if(kind==='calendar'){

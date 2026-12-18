@@ -193,6 +193,7 @@ button:focus,button:active{outline:none}
 #sheet.paused #recordTime{color:#dfd9ec}
 .sheetActions button{display:flex;align-items:center;justify-content:center}
 .sheetActions svg{width:4.5vmin;height:4.5vmin;fill:currentColor;margin-right:1.3vmin}
+#holdNote[hidden]+#stopNote{margin-left:0}
 #sheet #stopNote{background:#ffb67d;color:#29180f}
 #sheet #restore{background:#9de6d8;color:#122e2d;flex:1.65}
 #meetingList{max-height:65vmin;overflow:auto}
