@@ -11,6 +11,17 @@ const execute=promisify(execFile)
 const commands=['mic','camera','share','stopShare','leave']
 const noCall={trusted:false,active:false,controls:[],badge:null,muted:null,camera:null,sharing:null}
 const flag=v=>typeof v==='boolean'?v:null
+// The panel receives opaque meeting IDs, never Outlook objects or join URLs.
+export function calendarState(raw,now){
+  const status=['ok','permission','closed','otherWeek','noWindow','loading'].includes(raw?.status)?raw.status:'error'
+  const meetings=status==='ok'&&Array.isArray(raw.meetings)?raw.meetings.filter(item=>
+    typeof item?.id==='string'&&/^[0-9a-f]{32}$/.test(item.id)&&
+    Number.isSafeInteger(item.start)&&Math.abs(item.start-now)<=300000
+  ).map(({id,start,title,canJoin})=>({id,start,canJoin:canJoin===true,
+    title:typeof title==='string'?title.replace(/https?:\/\/\S+/gi,'').trim().slice(0,120)||'Toplantı':'Toplantı'})):[]
+  return {status,meetings,start:status==='ok'&&Number.isSafeInteger(raw.start)?raw.start:null,
+    badge:Number.isInteger(raw?.badge)&&raw.badge>0?raw.badge:null,inbox:raw?.inbox===true}
+}
 export function teamsState(raw){
   if (!raw?.trusted) return {...noCall}
   const active=raw.active===true
@@ -29,7 +40,10 @@ export function spotifyState(data){
 }
 const spotifyScript=`
 function run(){
- const player=Application('com.spotify.client')
+ ObjC.import('AppKit')
+ const instances=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.spotify.client')
+ if(Number(instances.count)!==1)return JSON.stringify({status:'closed'})
+ const player=Application(Number(instances.objectAtIndex(0).processIdentifier))
  if(!player.running())return JSON.stringify({status:'closed'})
  try{
    const state=player.playerState()
@@ -71,7 +85,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     const {stdout}=await execute(path,args,{timeout:['Wispr','Away'].includes(name)?950:args.includes('--request')?90000:4500})
     return JSON.parse(stdout)
   }
-  const blank=()=>({teams:{...noCall},spotify:{status:'idle'},calendar:{status:'loading',start:null},
+  const blank=()=>({teams:{...noCall},spotify:{status:'idle'},calendar:{status:'loading',start:null,meetings:[]},
     codex:{state:'idle',count:0,at:null}})
   let snapshot=blank()
   const next={},pending={}
@@ -104,13 +118,14 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     if(snapshot.locked===true||snapshot.locked===null)return
     if(!inAction)update('teams',1250,readTeams,{...noCall})
     update('codex',1700,readCode,{state:'unavailable',count:0,at:null})
-    update('calendar',6000,()=>native('Outlook',[]),{status:'error',start:null})
+    update('calendar',6000,async()=>calendarState(await native('Outlook',[]),clock()),
+      {status:'error',start:null,meetings:[]})
     update('spotify',3300,readMusic,{status:'error'})
   }
   function state(){
     if(snapshot.locked===true||snapshot.locked===null)checkLock()
     else refresh()
-    return {...snapshot}
+    return {...snapshot,calendar:calendarState(snapshot.calendar,clock())}
   }
   let sessionStart=null
   async function readWispr(){
@@ -160,7 +175,39 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     update('wispr',700,readWispr,{status:'unavailable',at:clock()})
     await pending.wispr
     if(pending.locked)await pending.locked
-    return snapshot.locked===false?{...snapshot}:{locked:snapshot.locked}
+    return snapshot.locked===false?{...snapshot,calendar:calendarState(snapshot.calendar,clock())}:{locked:snapshot.locked}
+  }
+  // Recheck the console and relevant controls for a press. Display-only
+  // inference from microphone/SQLite data never authorizes recorder actions.
+  async function forAction(kind){
+    next.locked=0
+    await checkLock()
+    if(snapshot.locked!==false)return {locked:snapshot.locked}
+    const source=snapshot
+    let wispr,calendar
+    if(kind==='wispr'){
+      let status
+      try{status=(await native('Wispr',['--status'])).status}catch{}
+      wispr={status:status||'unavailable'}
+      next.wispr=0
+    }
+    if(kind==='calendar'){
+      try{calendar=calendarState(await native('Outlook',[]),clock())}
+      catch{calendar=calendarState(null,clock())}
+    }
+    if(kind==='wispr'||kind==='calendar')await checkLock()
+    if(source!==snapshot||snapshot.locked!==false)return {locked:true}
+    return {locked:false,teams:snapshot.teams,wispr:wispr||snapshot.wispr,calendar:calendar||calendarState(snapshot.calendar,clock())}
+  }
+  async function join(id){
+    if(typeof id!=='string'||!/^[0-9a-f]{32}$/.test(id))return 'none'
+    await checkLock()
+    if(snapshot.locked!==false)return 'locked'
+    try{
+      const result=await native('Outlook',['--join',id])
+      return result?.status==='ok'&&['teams','outlook'].includes(result.mode)?result.mode:'none'
+    }catch{return 'none'}
+    finally{next.calendar=0}
   }
   async function authorize(kind){
     if(kind==='teams'){
@@ -192,5 +239,5 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
       refresh()
     }
   }
-  return {state,panelState,control,authorize,settled:()=>Promise.all(Object.values(pending))}
+  return {state,panelState,forAction,join,control,authorize,settled:()=>Promise.all(Object.values(pending))}
 }

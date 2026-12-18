@@ -140,3 +140,62 @@ test('Kilit durumu okunamazsa null döner, eski medya sonucu yeni oturuma taşı
  await new Promise(resolve=>setImmediate(resolve))
  assert.deepEqual((await live.panelState()).spotify,{status:'idle'})
 })
+
+test('Takvim yalnız ±5 dk içindeki başlık ve kimlikleri taşır, bağlantılar iletilmez',async()=>{
+  let now=1700000000000
+  const id='abc01234'.repeat(4)
+  const input={id,title:'Ekip https://example.org/page',start:now-300000,canJoin:true,url:'private'}
+  const calendar={status:'ok',badge:3,start:now+3600000,meetings:[
+    input, {...input,id:'invalid'}, {...input,id:'0'.repeat(32),start:now+300001},
+    {...input,id:'1'.repeat(32),start:now-300001}
+  ]}
+  const calls=[]
+  const live=createLive({clock:()=>now,runner:async(name,args)=>{
+    if(name==='Away')return {locked:false}
+    if(name==='Outlook'){
+      if(args.length){calls.push(args);return {status:'ok',mode:'teams',url:'private'}}
+      return calendar
+    }
+    return {}
+  },readMusic:async()=>({}),readCode:async()=>({})})
+  await live.panelState();await live.settled()
+  const result=(await live.panelState()).calendar
+  assert.equal(result.start,calendar.start)
+  assert.equal(result.badge,3)
+  assert.deepEqual(result.meetings,[{id,title:'Ekip',start:input.start,canJoin:true}])
+  assert.equal(await live.join('123456'),'none')
+  assert.equal(await live.join(id),'teams')
+  assert.deepEqual(calls,[['--join',id]])
+  now+=2
+  assert.deepEqual(live.state().calendar.meetings,[])
+  await live.settled()
+  assert.deepEqual(live.state().calendar.meetings.map(m=>m.id),['0'.repeat(32)])
+})
+
+test('Kayıt komutu için görünüm tahminine değil Wispr menüsünün yeni durumuna bakılır',async()=>{
+  let locked=false
+  const live=createLive({clock:()=>1000,runner:async name=>{
+    if(name==='Away')return {locked}
+    if(name==='Wispr')return {status:'dictation',mic:true}
+    return {}
+  },readMeeting:()=>({capturing:true,started:500}),readMusic:async()=>({}),readCode:async()=>({})})
+  assert.equal((await live.panelState()).wispr.status,'notetaker')
+  assert.equal((await live.forAction('wispr')).wispr.status,'dictation')
+  locked=true
+  assert.deepEqual(await live.forAction('wispr'),{locked:true})
+  assert.equal(await live.join('a'.repeat(32)),'locked')
+})
+
+test('Kilitliyken eylem okunmaz. Açıldıktan sonra güncel Outlook seçimi denetlenir',async()=>{
+  let locked=true,reads=0
+  const live=createLive({runner:async(name,args)=>{
+    if(name==='Away')return {locked}
+    if(name==='Outlook'){reads++;return {status:'ok',meetings:[]}}
+    throw Error('beklenmeyen çağrı')
+  }})
+  assert.deepEqual(await live.forAction('calendar'),{locked:true})
+  assert.equal(reads,0)
+  locked=false
+  assert.deepEqual((await live.forAction('calendar')).calendar.meetings,[])
+  assert.equal(reads,1)
+})

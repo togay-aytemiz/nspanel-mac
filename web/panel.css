@@ -146,3 +146,58 @@ button:focus,button:active{outline:none}
 #lockClock svg{width:66vmin;height:66vmin;flex:none}
 #digital{font-size:17.8vmin;font-weight:500;line-height:1.1;letter-spacing:-.035em;color:#f2f6fa;margin:1.4vmin 0 .6vmin}
 #longDate{font-size:4.25vmin;line-height:1.4;letter-spacing:.045em;color:#9de6d8;margin-bottom:1.2vmin}
+
+/* The header swaps in place. The nine touch targets never move. */
+#upcoming{display:flex;flex:1;align-items:center;min-width:0;height:11.6vmin;padding:0 0 0 2.6vmin;margin-right:1vmin;border:none;background:none;box-shadow:none;text-align:left}
+#upcoming img,#sheetIcon{width:8vmin;height:8vmin;flex:none}
+#upcoming span{flex:1;min-width:0;margin:0 1.5vmin}
+#upcoming b,#upcoming small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-shadow:0 .25vmin .8vmin #242343}
+#upcoming b{font-size:3.65vmin;font-weight:650}
+#upcoming small{font-size:3vmin;color:#f2efff;margin-top:.35vmin}
+#upcoming strong{color:#261e47;background:#dcd0ff;padding:2.35vmin 3.25vmin;border-radius:3.1vmin;font-size:3.7vmin}
+#keys .timed{background:linear-gradient(145deg,#543538eb,#201728eb);border-color:#ffae60a6;color:#fff4e4}
+#keys .timed[data-icon=cup]{background:linear-gradient(145deg,#183f41ee,#0e1d2bee);border-color:#74e2c9a6}
+#keys [data-icon=timer],#keys [data-icon=cup]{-webkit-touch-callout:none;-webkit-user-select:none;touch-action:none}
+#keys .miniDial{display:flex;position:relative;align-items:center;justify-content:center;width:var(--icon);height:var(--icon)}
+#keys .miniDial svg{position:absolute;top:0;left:0;padding:0;filter:none;stroke-width:8}
+.miniDial .track{stroke:#ffffff29}
+.miniDial b{font-size:3.7vmin;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.miniDial b.long{font-size:2.85vmin}
+.timed.stopped .arc{stroke-linecap:butt;stroke-dasharray:8 9}
+.timed.stopped .miniDial b{color:var(--accent)}
+#sheet{background:rgba(7,10,25,.67);-webkit-backdrop-filter:blur(.85vmin);backdrop-filter:blur(.85vmin);z-index:3;display:flex;align-items:flex-end;justify-content:center}
+.sheetCard{width:100%;padding:4vmin;background:linear-gradient(135deg,#2d2a3e,#171727 78%);border:1px solid #ffffff35;border-radius:5.4vmin;box-shadow:0 3vmin 8vmin #0005}
+#sheet header{height:10vmin;margin-bottom:2vmin}
+#sheetIcon{margin-right:2.3vmin}
+#sheetTitle{font-size:4.7vmin;font-weight:640;margin:0;letter-spacing:-.025em}
+#closeSheet{display:flex;align-items:center;justify-content:center;width:10vmin;padding:0;margin-left:auto;background:#ffffff0d;border-radius:50%}
+#closeSheet svg{width:5.2vmin;height:5.2vmin;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#sheet p{margin:1.6vmin 0 3.8vmin;line-height:1.35;color:#e5e3f5;font-size:3.6vmin}
+#presets,.sheetActions{display:flex}
+#presets button,.sheetActions button,#meetingList button{background:#3b394e;box-shadow:none;border:0;flex:1;font-size:3.9vmin;font-weight:600;min-height:12vmin;padding:0 .8vmin}
+#presets button+button,.sheetActions button+button{margin-left:1.8vmin}
+#presets button{font-size:5.7vmin;min-height:16vmin}
+#presets small{display:block;font-size:3.2vmin;font-weight:500;margin-top:.4vmin}
+#presets button.defaultTime{background:#ffc184;color:#301c10}
+#lengths.mola #presets button.defaultTime{background:#8de6d3;color:#102525}
+#recordTime{color:#ffb372;margin-left:auto;font-size:4.5vmin;font-weight:650;font-variant-numeric:tabular-nums}
+#wave{height:11vmin;display:flex;align-items:center;justify-content:space-between;margin:2vmin 0}
+#wave i{width:.64vmin;border-radius:1vmin;background:#ffb372}
+@media(prefers-reduced-motion:no-preference){
+ #wave i{animation:pulseBar 1.1s ease-in-out infinite alternate}
+ @keyframes pulseBar{from{transform:scaleY(.42)}to{transform:scaleY(1)}}
+ #sheet:not([hidden]) .sheetCard{animation:liftIn .22s ease-out}
+ @keyframes liftIn{from{transform:translateY(4vmin);opacity:.4}}
+}
+#sheet.paused #wave i{animation:none;background:#bab5ca;height:1vmin!important}
+#sheet.paused #recordTime{color:#dfd9ec}
+.sheetActions button{display:flex;align-items:center;justify-content:center}
+.sheetActions svg{width:4.5vmin;height:4.5vmin;fill:currentColor;margin-right:1.3vmin}
+#sheet #stopNote{background:#ffb67d;color:#29180f}
+#sheet #restore{background:#9de6d8;color:#122e2d;flex:1.65}
+#meetingList{max-height:65vmin;overflow:auto}
+#meetingList button{display:flex;width:100%;align-items:center;text-align:left;padding:2vmin 3vmin;min-height:14vmin}
+#meetingList button+button{margin-top:2vmin}
+#meetingList button b{flex:none;color:#c8beff;font-variant-numeric:tabular-nums}
+#meetingList button span{flex:1;overflow-wrap:anywhere;word-break:break-word;margin:0 2.5vmin}
+#meetingList button strong{font-size:3.5vmin;color:#dbd2ff}

@@ -13,10 +13,26 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 - **Teams** tuşu medyayı duraklatmayı dener ve Teams’i öne getirir. Toplantı algılandığında mikrofon, kamera, paylaşım ve ayrılma kontrolleri görünür.
 - **Kitle** tuşu ses çıkışını kontrol eder, etkin medyayı duraklatmayı dener ve Mac’i kilitler. Kilit doğrulandıktan sonra Mac ekranı kararır. Panelde saat görünümü açılır.
-- **Spotify ve Wispr** tuşları çalan parçayı, kayıt durumunu ve not alma süresini gösterir.
+- **Spotify** tuşu çalan parçayı ve ilerlemeyi gösterir.
 - **Codex** tuşu devam eden işleri, hazır yanıtları, onay bekleyen ve kesilen işleri gösterir. Sol üstte son yerel ölçüme göre kalan haftalık kota yer alır. Ölçüm 24 saati doldurduğunda veya kota yenilendiğinde yeni veri gelene kadar yüzde gizlenir.
 - **Outlook** tuşu okunmamış posta sayısını ve bugünkü sıradaki toplantıya kalan süreyi gösterir.
-- **Odak ve mola** sayaçları 25 ve 5 dakika sürer. Dişli simgesinden arka planı değiştirebilirsiniz.
+- **Odak ve Mola** tuşlarında aktif sayaç görünür. Ayrıntılar için sayaca dokunun. Dişli simgesinden arka planı değiştirebilirsiniz.
+
+## Günlük kullanım
+
+<p>
+  <img src="docs/odak.png" width="248" alt="Odak süresi seçimi">
+  <img src="docs/telefon.png" width="248" alt="Wispr Notetaker kumandası">
+  <img src="docs/toplantilar.png" width="248" alt="Çakışan iki Teams toplantısı">
+</p>
+
+**Akıllı odak.** Tek dokunuşla 25 dakika başlar. Outlook’ta sıradaki toplantı 5–30 dakika ilerideyse sayaç toplantıdan 5 dakika önce bitecek şekilde kısalır. Son 5 dakika içinde süreyi kendiniz seçebilirsiniz. Odak tuşuna basılı tutarak 15, 25, 45 veya 60 dakika seçin. Mola varsayılan olarak 5 dakikadır. Basılı tutarak 5, 10 veya 15 dakika seçebilirsiniz. Elle seçim, varsa mevcut sayacın yerini alır.
+
+**Odak müziği.** Mac’teki bağlantı sayfasının Odak müziği bölümüne isteğe bağlı bir Spotify çalma listesi bağlantısı kaydedebilirsiniz. Liste yalnızca Spotify zaten açıksa denenir. Alanı boş bırakırsanız müzik başlatılmaz. Sistem bildirim ayarları değişmez.
+
+**Telefon modu.** Wispr tuşu etkin medyayı duraklatmayı dener, çalışan odak sayacını beklemeye alır ve Notetaker’ı başlatır. Dikte ve not alma ayrı izlenir. Notetaker etkinleşince denetimler açılır. Çarpı yalnızca denetimleri kapatır. Wispr’a tekrar dokunarak geri dönebilirsiniz. Hareketli çizgiler kayıt durumunu temsil eder, ses ölçümü yapmaz. Kayıt bitince **Kaldığım yere dön** ile panelin duraklattığı odak sayacını ve doğrulanabilen müziği sürdürebilirsiniz. Sadece aynı açık Spotify veya Apple Music oturumunda aynı parça ve konum doğrulanırsa müzik devam eder. Tarayıcı videosu kendiliğinden başlamaz.
+
+**Yaklaşan toplantı.** Outlook’un Teams olarak tanımladığı etkinlikler başlangıçtan 5 dakika önce ve 5 dakika sonrasına kadar üst satırda görünür. Çakışma varsa listeden seçim yapın. **Katıl** doğrulanmış ön katılım bağlantısını açar. **Aç** ilgili Outlook etkinliğinde katılım seçeneğini arar. Erişilemiyorsa Outlook kartından veya Teams’ten devam edin. Toplantıya son katılım onayı Mac’te verilir.
 
 ## Kurulum
 
@@ -53,3 +69,5 @@ node --test tests/*.test.mjs
 ```
 
 `./Durdur.command` servisi durdurur ve otomatik başlangıcı kapatır. Eşleşme bilgilerini korur.
+
+Chrome ve Playwright kuruluysa `node tests/panel-flow.mjs` ile dokunmatik akışları ayrıca sınayabilirsiniz. Bu test geçici bir sunucuda örnek toplantılar ve sahte Mac komutları kullanır. Gerçek kaydı, medyayı veya ekran kilidini tetiklemez.

@@ -75,10 +75,10 @@ function validate(config, apps) {
 function adjustTimer(timer, command, now) {
   if (command === 'reset') return null
   if (!timer) fail(409, 'Henüz bir geri sayım yok.')
-  const { total, end, remaining } = timer
-  if (command === 'restart') return { end: now + total, remaining: 0, total }
-  if (command === 'pause' && end > now) return { end: 0, remaining: end - now, total }
-  if (command === 'resume' && !end && remaining > 0) return { end: now + remaining, remaining: 0, total }
+  const { total, end, remaining, kind } = timer
+  if (command === 'restart') return { end: now + total, remaining: 0, total, kind }
+  if (command === 'pause' && end > now) return { end: 0, remaining: end - now, total, kind }
+  if (command === 'resume' && !end && remaining > 0) return { end: now + remaining, remaining: 0, total, kind }
   fail(409, 'Geri sayım durumu değişti.')
 }
 
@@ -136,6 +136,9 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
   }
   if (existsSync(file)) state = JSON.parse(readFileSync(file, 'utf8'))
   else save({ config:validate(initialConfig, apps), revision:1, timer:null, session:null })
+  if (state.timer && !state.timer.kind) {
+    state.timer.kind = state.timer.total === 300000 ? 'break' : 'focus'
+  }
 
   // Migrate only the original Calendar shortcut. Keep user-defined actions and pairing.
   if(apps.some(a=>a.id==='com.microsoft.Outlook') && state.config.slots.some(slot=>
@@ -164,30 +167,120 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
     res.setHeader('Set-Cookie', 'masa=' + key + '; HttpOnly; SameSite=Strict; Path=/api/; Max-Age=31536000')
     return { ok:true }
   }
-  async function run({ slot, revision }) {
-    if (revision !== state.revision) fail(409, 'Panel değişti. Güncel kısayola tekrar dokun.')
-    const shortcut = Number.isInteger(slot) && state.config.slots[slot]
-    if (!shortcut) fail(400, 'Bu konumda kısayol yok.')
+  let audioPending = false
+  const canReturn = () => audioPending || state.timer?.pausedBy === 'wispr'
+  async function protectedAction(kind, execute) {
     runs = runs.filter(time => now() - time < 10000)
     if (busy || runs.length >= 12) fail(429, 'Biraz bekleyip tekrar dene.')
     busy = true
-    runs.push(now())
-    const messages = [], errors = []
     try {
-      for (const action of shortcut.actions) {
-        try {
-          if (action.type === 'timer') {
-            const total = action.seconds * 1000
-            save({ timer:{ end:now() + total, remaining:0, total } })
-            messages.push('Geri sayım başladı.')
-          } else if (dryRun) messages.push('Deneme modu · ' + action.type)
-          else messages.push(await runMac(action))
-        } catch (err) {
-          errors.push(action.type === 'timer' ? 'Geri sayım kaydedilemedi.' : err.message)
-        }
+      let info
+      if (live && !dryRun) {
+        info = live.forAction ? await live.forAction(kind) :
+          live.panelState ? await live.panelState() : live.state()
+        if (!info || info.locked === true || info.locked === null) fail(423, 'Önce Mac’in kilidini aç.')
       }
-      return { messages, errors }
+      const value = await execute(info)
+      runs.push(now())
+      return value
     } finally { busy = false }
+  }
+  async function startWispr() {
+    const at = now(), previous = state.timer
+    let paused
+    if (previous?.kind === 'focus' && previous.end > at) {
+      paused = { ...adjustTimer(previous,'pause',at), pausedBy:'wispr' }
+      save({timer:paused})
+    }
+    try {
+      const result = await runMac({type:'wispr'})
+      audioPending = result.canRestore === true
+      return result.message
+    } catch (err) {
+      if (err.canReturn === true) audioPending = true
+      if (paused && state.timer === paused) save({ timer:previous })
+      throw err
+    }
+  }
+  async function run({ slot, revision, minutes }, info) {
+    if (revision !== state.revision) fail(409, 'Panel değişti. Güncel kısayola tekrar dokun.')
+    const shortcut = Number.isInteger(slot) && state.config.slots[slot]
+    if (!shortcut) fail(400, 'Bu konumda kısayol yok.')
+    const standard = shortcut.actions.length === 1 && shortcut.actions[0].type === 'timer' &&
+      ['timer','cup'].includes(shortcut.icon)
+    const isBreak = shortcut.icon === 'cup'
+    if (minutes !== undefined && (!standard || !(isBreak ? [5,10,15] : [15,25,45,60]).includes(minutes)))
+      fail(400, 'Bu kısayol için geçerli bir süre seç.')
+    const messages = [], errors = []
+    for (const action of shortcut.actions) {
+      try {
+        if (action.type === 'timer') {
+          const kind = (standard ? isBreak : action.seconds === 300) ? 'break' : 'focus'
+          const at = now(), until = info?.calendar?.start - at
+          let total = minutes === undefined ? action.seconds * 1000 : minutes * 60000
+          if (standard && kind === 'focus' && minutes === undefined && until > 300000 && until <= 1800000)
+            total = Math.min(total, until - 300000)
+          save({ timer:{ end:at + total, remaining:0, total, kind } })
+          messages.push('Geri sayım başladı.')
+          if (standard && kind === 'focus' && state.playlist && !dryRun && !info?.teams?.active &&
+              !['dictation','notetaker','paused'].includes(info?.wispr?.status)) {
+            try { await runMac({type:'focusMusic',playlist:state.playlist}) }
+            catch { errors.push('Odak başladı. Spotify listesi başlatılamadı.') }
+          }
+        } else if (dryRun) messages.push('Deneme modu · ' + action.type)
+        else if (action.type === 'wispr') messages.push(await startWispr())
+        else messages.push(await runMac(action))
+      } catch (err) {
+        errors.push(action.type === 'timer' ? 'Geri sayım kaydedilemedi.' : err.message)
+      }
+    }
+    return { messages, errors }
+  }
+  async function recorder(command, info) {
+    const status = info?.wispr?.status
+    if (!['pause','resume','stop'].includes(command)) fail(400,'Geçersiz kayıt işlemi.')
+    if (!['notetaker','paused'].includes(status) ||
+        (command === 'pause' && status !== 'notetaker') || (command === 'resume' && status !== 'paused'))
+      fail(409,'Wispr kaydının durumunu kontrol et.')
+    try { return {message:await runMac({type:'recorder',command})} }
+    catch (err) { fail(409,err.code?'Wispr’a ulaşılamadı.':err.message) }
+  }
+  async function restore(info) {
+    if (!canReturn()) fail(409,'Devam edilecek bir oturum yok.')
+    if (info?.wispr?.status !== 'idle') fail(409,'Önce Wispr kaydının bittiğini kontrol et.')
+    const focus = state.timer?.pausedBy === 'wispr'
+    if (focus) save({timer:adjustTimer(state.timer,'resume',now())})
+    let music = 'unavailable'
+    if (audioPending) {
+      audioPending = false
+      try { music = await runMac({type:'restoreAudio'}) }
+      catch { music = 'unknown' }
+    }
+    const text = []
+    if (focus) text.push('Odak sayacı devam ediyor.')
+    if (music === 'restored') text.push('Müzik devam ediyor.')
+    if (music === 'unknown') text.push('Müziği Mac’ten kontrol et.')
+    return {message:text.join(' ') || 'Devam ettirilecek müzik yok.'}
+  }
+  async function joinMeeting(id, info) {
+    if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) fail(400,'Toplantı seç.')
+    const meeting = info?.calendar?.meetings?.find(m=>m.id===id && Math.abs(m.start-now())<=300000)
+    if (!meeting) fail(409,'Toplantı artık listede görünmüyor.')
+    let quiet
+    audioPending = false
+    try { quiet = await runMac({type:'quiet',remember:false}) } catch { quiet = 'unknown' }
+    const mode = await live.join?.(id)
+    if (mode === 'locked') fail(423,'Önce Mac’in kilidini aç.')
+    let message
+    if (mode === 'teams') message = 'Teams katılım ekranı açıldı.'
+    else if (mode === 'outlook') message = 'Toplantı Outlook’ta açıldı.'
+    else {
+      try { await runMac({type:'app',id:'com.microsoft.teams2'}) }
+      catch { fail(409,'Toplantı açılamadı. Teams’i kontrol et.') }
+      message = 'Teams açıldı. Toplantıyı Teams’ten seç.'
+    }
+    if (quiet === 'unknown') message += ' Müziği Mac’ten kontrol et.'
+    return {message}
   }
 
   async function api(path, req, res, editor, activeLan) {
@@ -208,6 +301,16 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
           spotify:stats.spotify.status,codex:stats.codex.state}:null
         return { panelUrl, paired, online, pin, expires, revision:state.revision, access,
           ...(path === '/api/editor' ? { apps, config:state.config } : {}) }
+      }
+      if (path === '/api/focus-music') {
+        if (post) {
+          if (typeof body.playlist!=='string') fail(400,'Liste bağlantısını kontrol et.')
+          const value=body.playlist.trim()
+          const match=/^(?:spotify:playlist:|https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/)([A-Za-z0-9]{22})(?:\?[^\s]*)?$/.exec(value)
+          if (value && !match) fail(400,'Spotify çalma listesi bağlantısını kontrol et.')
+          save({playlist:match?.[1]||null})
+        }
+        return {playlist:state.playlist?'https://open.spotify.com/playlist/'+state.playlist:''}
       }
       if (post && path === '/api/authorize' && live){
         if(!['teams','spotify'].includes(body.kind))fail(400,'Geçersiz izin.')
@@ -237,19 +340,34 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
       if (!key || digest(key) !== state.session) fail(401, 'Paneli Mac ile eşleştir.')
       lastSeen = now()
     }
-    if(post && path==='/api/meeting' && live && !dryRun){
-      try {return await live.control(body)}
-      catch(e){fail(409,e.code?'Teams’e ulaşılamadı. Toplantıyı kontrol et.':e.message)}
+    if(post && live && !dryRun){
+      if(path==='/api/meeting')return protectedAction('teams',async()=>{
+        try {return await live.control(body)}
+        catch(e){fail(409,e.code?'Teams’e ulaşılamadı. Toplantıyı kontrol et.':e.message)}
+      })
+      if(path==='/api/join')return protectedAction('calendar',info=>joinMeeting(body.id,info))
+      if(path==='/api/recorder')return protectedAction('wispr',info=>recorder(body.command,info))
+      if(path==='/api/return')return protectedAction('wispr',restore)
     }
-    if (post && path === '/api/run') return run(body)
-    if (post && path === '/api/timer') {
+    if (post && path === '/api/run') {
+      const choice=state.config.slots[body.slot]
+      const kind=choice?.icon==='timer'?'calendar':choice?.icon==='wispr'?'wispr':'run'
+      return protectedAction(kind,info=>{
+        if(kind==='wispr'&&info?.wispr?.status==='dictation') fail(409,'Önce dikteyi bitir.')
+        if(kind==='wispr'&&['notetaker','paused'].includes(info?.wispr?.status))
+          return {messages:['Wispr’da zaten bir kayıt var.'],errors:[]}
+        return run(body,info)
+      })
+    }
+    if (post && path === '/api/timer') return protectedAction('timer',()=>{
       save({ timer:adjustTimer(state.timer, body.command, now()) })
       return { timer:state.timer }
-    }
+    })
     if (!post && path === '/api/state') {
       const info=live?.panelState?await live.panelState():live?.state()
       const { revision, timer, config } = state
-      const response = { revision, timer, now:now(), live:info }
+      const response = { revision, timer, now:now(), live:info,
+        canReturn:info?.locked !== true && info?.locked !== null && canReturn() }
       if (new URL(req.url, 'http://localhost').searchParams.get('rev') !== String(revision))
         response.config = { ...config, slots:config.slots.map(slot => slot && ({
           label:slot.label, icon:slot.icon, color:slot.color

@@ -11,10 +11,12 @@ function simulate(t, inventory, results = []) {
   const calls = [];
   t.mock.method(cp, 'execFileSync', () => JSON.stringify(inventory));
   t.mock.method(cp, 'execFile', (path, args, opts, done) => {
-    calls.push([path, ...args]);
+    const call = [path, ...args];
+    calls.push(call);
     const result = results.shift();
     if (result instanceof Error) done(result);
     else done(null, result ?? '');
+    return {stdin:{on(){},end(data){call.input=data}}};
   });
   return calls;
 }
@@ -86,13 +88,16 @@ test('opening failures surface without leaking command lines', async t => {
 });
 
 test('Wispr opens the fixed app, starts only Notetaker and ignores double taps',async t=>{
-  const calls=simulate(t,[],['','sent\n'])
-  assert.match(await runMac({type:'wispr',id:'ignore'}),/komutu gönderildi/)
-  assert.match(await runMac({type:'wispr'}),/zaten/)
-  assert.equal(calls.length,2)
-  assert.deepEqual(calls[0],['/usr/bin/open','-b','com.electron.wispr-flow'])
-  assert.match(calls[1][0],/\/Wispr$/)
-  assert.equal(calls[1][1],'--start')
+  const calls=simulate(t,[],['active',new Error('not permitted'),new Error('timeout'),'','sent\n'])
+  assert.match((await runMac({type:'wispr',id:'ignore'})).message,/komutu gönderildi/)
+  assert.match((await runMac({type:'wispr'})).message,/zaten/)
+  assert.equal(calls.length,5)
+  assert.equal(calls[0][1],'--audio')
+  assert.match(calls[1].at(-1),/NSRunningApplication/)
+  assert.match(calls[2].at(-1),/MRMediaRemoteSendCommand\(1,/)
+  assert.deepEqual(calls[3],['/usr/bin/open','-b','com.electron.wispr-flow'])
+  assert.match(calls[4][0],/\/Wispr$/)
+  assert.equal(calls[4][1],'--start')
 })
 
 test('Away skips all player commands when the Mac has no active output',async t=>{
@@ -106,7 +111,7 @@ test('Away skips all player commands when the Mac has no active output',async t=
 // Run the actual JXA loop with the string counts returned by the macOS bridge.
 // Constructing Application by bundle ID can start an otherwise closed player.
 test('Away skips closed players, addresses open PIDs and only pauses playing media',async t=>{
-  const calls=simulate(t,players,['active','queued','ok','locked',''])
+  const calls=simulate(t,players,['active','{"ok":true}','queued','locked',''])
   assert.equal(await runMac({type:'away'}),'Mac kilitlendi.')
   const script=calls.find(call=>call.at(-1).includes('NSRunningApplication'))?.at(-1)
   assert.ok(script)
@@ -132,12 +137,12 @@ test('Away skips closed players, addresses open PIDs and only pauses playing med
 })
 
 test('Away pauses media without toggling, locks, then sleeps only the display',async t=>{
-  const calls=simulate(t,[],['active','queued','ok','locked',''])
+  const calls=simulate(t,[],['active','{"ok":true}','queued','locked',''])
   assert.equal(await runMac({type:'away',args:['ignored']}),'Mac kilitlendi.')
   assert.equal(calls.shift()[1],'--audio')
-  assert.match(calls[0].at(-1),/MRMediaRemoteSendCommand\(1,/)
-  assert.match(calls[1].at(-1),/playerState\(\) === "playing"\) player.pause\(\)/)
-  assert.doesNotMatch(calls[1].at(-1),/toggle|playpause|\.play\(/i)
+  assert.match(calls[0].at(-1),/playerState\(\) !== "playing"\) continue\s+player.pause\(\)/)
+  assert.doesNotMatch(calls[0].at(-1),/toggle|playpause|\.play\(/i)
+  assert.match(calls[1].at(-1),/MRMediaRemoteSendCommand\(1,/)
   assert.equal(calls.length,4)
   assert.match(calls[2][0],/\/Away$/)
   assert.deepEqual(calls[2].slice(1),['--lock'])
@@ -168,4 +173,93 @@ test('Away skips media on unknown output state and still locks and sleeps',async
   const calls=simulate(t,[],[new Error('timeout'),'locked',''])
   await assert.rejects(runMac({type:'away'}),/Mac kilitlendi.*medya/)
   assert.deepEqual(calls.map(c=>c[1]),['--audio','--lock','displaysleepnow'])
+})
+
+test('Quiet does nothing when there is no known output, and never toggles',async t=>{
+  const calls=simulate(t,[],['idle',new Error('timeout'),'active','{"ok":true,"resume":null}','queued'])
+  for(const expected of ['idle','unknown','paused'])assert.equal(await runMac({type:'quiet'}),expected)
+  assert.equal(await runMac({type:'restoreAudio'}),'unavailable')
+  assert.equal(calls.length,5)
+  assert.equal(calls.filter(c=>c[1]==='--audio').length,3)
+  assert.match(calls.at(-1).at(-1),/MRMediaRemoteSendCommand\(1,/)
+  assert.doesNotMatch(JSON.stringify(calls),/MRMediaRemoteSendCommand\(2,|\.play\(|--lock|--start|\/open/)
+})
+
+test('Only one explicitly requested resume for a verified, unchanged paused track',async t=>{
+  const saved={id:'com.spotify.client',pid:42,started:1000,track:'private-id',position:8}
+  const calls=simulate(t,[],['active',JSON.stringify({ok:true,resume:saved}),'queued','idle','restored'])
+  assert.equal(await runMac({type:'quiet'}),'paused')
+  assert.equal(await runMac({type:'quiet'}),'idle')
+  assert.equal(calls.length,4)
+  assert.equal(await runMac({type:'restoreAudio'}),'restored')
+  assert.equal(await runMac({type:'restoreAudio'}),'unavailable')
+  assert.equal(calls.length,5)
+  assert.deepEqual(JSON.parse(calls[4].input),saved)
+  const pauseScript=calls[1].at(-1), restoreScript=calls[4].at(-1)
+  assert.doesNotMatch(restoreScript,/private-id|MRMediaRemoteSendCommand|toggle|playpause|\.launch\(/i)
+  let state, pauses=0, plays=0, opened=[]
+  function context(options={}) {
+    const now={...saved,...options}
+    state=options.state || 'playing'
+    return {
+      ObjC:{import(){},unwrap:value=>value},
+      $:{
+        NSFileHandle:{fileHandleWithStandardInput:{readDataToEndOfFile:calls[4].input}},
+        NSString:{alloc:{initWithDataEncoding:value=>value}},
+        NSThread:{sleepForTimeInterval(){}},
+        NSRunningApplication:{runningApplicationsWithBundleIdentifier(id){
+          return {count:id===now.id?'1':'0',objectAtIndex:()=>({
+            processIdentifier:now.pid, launchDate:{timeIntervalSince1970:now.started}
+          })}
+        }}
+      },
+      Application(pid){
+        opened.push(pid)
+        return {running:()=>true,playerState:()=>state,playerPosition:()=>now.position,
+          currentTrack:{id:()=>now.track},pause(){state='paused';pauses++},play(){state='playing';plays++}}
+      }
+    }
+  }
+  assert.deepEqual(JSON.parse(runInNewContext(pauseScript,context())),{ok:true,resume:saved})
+  assert.equal(JSON.parse(runInNewContext(pauseScript,context({state:'paused'}))).resume,null)
+  assert.equal(pauses,1)
+  assert.equal(plays,0)
+  for(const changes of [{id:'closed'},{pid:123},{started:999},{track:'changed'},{position:12},{state:'playing'},{state:'stopped'}]) {
+    assert.equal(runInNewContext(restoreScript,context({state:'paused',...changes})),'unavailable')
+  }
+  assert.equal(plays,0)
+  assert.equal(runInNewContext(restoreScript,context({state:'paused'})),'restored')
+  assert.ok(opened.every(pid=>pid===42))
+  assert.equal(plays,1)
+})
+
+test('Recorder only uses the three approved controls and requires confirmation',async t=>{
+  const calls=simulate(t,[],['paused','resumed','stopped','permission','unavailable','sent',new Error('private')])
+  for(const command of ['start','--pause','delete',null,['stop'],'constructor']){
+    await assert.rejects(runMac({type:'recorder',command}),/Geçersiz/)
+  }
+  assert.equal(calls.length,0)
+  for(const command of ['pause','resume','stop']){
+    assert.match(await runMac({type:'recorder',command}),/^Not kaydı/)
+    assert.match(calls.at(-1)[0],/\/Wispr$/)
+    assert.deepEqual(calls.at(-1).slice(1),['--'+command])
+  }
+  for(const error of [/Erişilebilirlik/,/kullanılamıyor/,/doğrulanamadı/,/doğrulanamadı/]){
+    await assert.rejects(runMac({type:'recorder',command:'pause'}),error)
+  }
+  assert.equal(calls.length,7)
+  assert.ok(calls.every(c=>c[0].endsWith('/Wispr')))
+})
+
+test('Focus music requires a configured playlist and never starts a closed Spotify process',async t=>{
+ const calls=simulate(t,[],['closed'])
+ const playlist='x'.repeat(22)
+ await assert.rejects(runMac({type:'focusMusic',playlist:'x"'}))
+ assert.equal(await runMac({type:'focusMusic',playlist}),'closed')
+ assert.equal(calls.length,1)
+ const script=calls[0].at(-1)
+ let opened=0
+ const context={ObjC:{import(){}},$:{NSRunningApplication:{runningApplicationsWithBundleIdentifier:()=>({count:'0'})}},Application(){opened++}}
+ assert.equal(runInNewContext(script,context),'closed')
+ assert.equal(opened,0)
 })

@@ -1,0 +1,120 @@
+// Optional Playwright test. All native actions and calendar data are simulated.
+import {chromium} from 'playwright'
+import assert from 'node:assert/strict'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {once} from 'node:events'
+import {join} from 'node:path'
+import {createMasa} from '../server.mjs'
+import {defaults} from '../defaults.mjs'
+import {tmpdir} from 'node:os'
+const apps=['com.microsoft.teams2','com.spotify.client','md.obsidian','com.openai.codex','com.microsoft.Outlook'].map(id=>({id}))
+const directory=mkdtempSync(join(tmpdir(),'masa-flow-'))
+const initialConfig=defaults(apps)
+let now=Date.UTC(2026,11,18,6,39)
+const minute=60000
+const future=now+21*minute
+const info={locked:false,teams:{badge:3},calendar:{status:'ok',start:future,meetings:[],badge:2},wispr:{status:'idle'},codex:{counts:{ready:1,busy:2},quota:{remaining:74,resetsAt:now+86400000}}}
+const calls=[]
+const live={state:()=>info,panelState:()=>{info.wispr.at=now;return info},join:id=>{calls.push(id);return 'teams'}}
+const server=createMasa({directory,apps,initialConfig,live,now:()=>now,runMac:async action=>{
+ calls.push(action.type)
+ if(action.type==='wispr')info.wispr={status:'notetaker',at:now,elapsedMs:192000}
+ if(action.type==='recorder')info.wispr.status={pause:'paused',resume:'notetaker',stop:'idle'}[action.command]
+ if(action.type==='restoreAudio')return 'restored'
+ return action.type==='wispr'?{message:'ok',canRestore:true}:'ok'
+}})
+server.listen(0,'127.0.0.1');await once(server,'listening')
+const browser=await chromium.launch({channel:'chrome'})
+try{
+  const p=await browser.newPage({viewport:{width:480,height:480},timezoneId:'Europe/Istanbul',isMobile:true,hasTouch:true,reducedMotion:'reduce'})
+  const origin='http://127.0.0.1:'+server.address().port
+  const errs=[],posts=[]
+  p.on('pageerror',e=>{errs.push(e.message);console.error(e.message)})
+  await p.route('**/*',r=>{
+   if(new URL(r.request().url()).origin!==origin)return r.abort()
+   if(r.request().method()==='POST')posts.push(r.request().url().slice(origin.length))
+   return r.continue()
+  })
+  p.setDefaultTimeout(3500)
+  const show=s=>p.locator(s).waitFor()
+  const tap=s=>p.locator(s).tap()
+  const sync=async()=>{await p.evaluate(()=>sync(true)); await p.waitForTimeout(80)}
+  const read=async()=>await(await fetch(origin+'/api/state')).json()
+  const focus='#keys [data-icon=timer]',cup='#keys [data-icon=cup]',wispr='#keys [data-icon=wispr]'
+  const press=async s=>{
+   const box=await p.locator(s).boundingBox()
+   const client=await p.context().newCDPSession(p)
+   const point={x:box.x+box.width/2,y:box.y+box.height/2}
+   await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]})
+   await p.waitForTimeout(680)
+   await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+   await client.detach()
+   await p.waitForTimeout(150)
+   await show('#presets')
+  }
+  await p.goto(origin+'/')
+  await p.locator('summary').click()
+  await p.fill('#playlist','https://open.spotify.com/playlist/'+'a'.repeat(22))
+  await p.click('#musicForm button')
+  await p.getByText('Liste kaydedildi.').waitFor()
+  await p.fill('#playlist','')
+  await p.click('#musicForm button')
+  await p.getByText('Odak müziği kapalı.').waitFor()
+  await p.goto(origin+'/panel')
+  await show(focus)
+  assert.equal(await p.locator(focus+' span').textContent(),'Odak · 16 dk')
+  await tap(focus);await show(focus+'.timed')
+  assert.equal((await read()).timer.total,16*minute)
+  await tap(wispr);await show('#recording')
+  assert.equal((await read()).timer.pausedBy,'wispr')
+  await tap('#holdNote');await show('#sheet.paused')
+  await tap('#holdNote');await show('#sheet:not(.paused) #recording')
+  await tap('#closeSheet');await tap(wispr);await show('#recording')
+  assert.equal(calls.filter(x=>x==='wispr').length,1)
+  await tap('#stopNote');await show('#afterNote')
+  await tap('#restore')
+  await p.waitForFunction(()=>document.querySelector('#sheet').hidden)
+  assert.ok((await read()).timer.end>now)
+  assert.equal(calls.at(-1),'restoreAudio')
+  await p.evaluate(()=>dismissToast())
+  await p.waitForTimeout(280)
+  // Releasing the hold must not tap the preset now under the finger.
+  const prev=posts.length
+  await press(focus)
+  assert.equal(posts.length,prev)
+  await tap('#presets button:last-child')
+  await p.waitForTimeout(260)
+  assert.equal((await read()).timer.total,60*minute)
+  await press(cup)
+  await tap('#presets button:nth-child(2)')
+  await p.waitForTimeout(260)
+  assert.equal((await read()).timer.total,10*minute)
+  await tap(cup);await show('#timer')
+  assert.equal(await p.locator('#mode').textContent(),'Mola')
+  await tap('#reset');await show('#deck')
+  now=future-5*minute
+  const a={title:'Ürün toplantısı',start:future,canJoin:true,id:'a'.repeat(32)}
+  const b={title:'Tasarım değerlendirmesi',start:future,canJoin:false,id:'b'.repeat(32)}
+  info.calendar.meetings=[a];await sync()
+  await show('#upcoming')
+  await tap('#upcoming');await p.waitForTimeout(280)
+  assert.deepEqual(calls.slice(-2),['quiet',a.id])
+  info.calendar.meetings=[a,b];await sync()
+  await tap('#upcoming');await show('#meetingList')
+  await tap('#meetingList button:nth-child(2)');await p.waitForTimeout(220)
+  assert.deepEqual(calls.slice(-2),['quiet',b.id])
+  info.wispr.status='dictation';await sync()
+  const n=posts.length;await tap(wispr);await p.waitForTimeout(100);assert.equal(posts.length,n)
+  info.wispr.status='notetaker';await sync();await show('#recording')
+  info.locked=true;await sync();await show('#lockClock')
+  assert.equal(await p.locator('button:visible').count(),0)
+  info.locked=false;info.wispr.status='idle';await sync()
+  for(const size of [320,480,600]){
+   await p.setViewportSize({width:size,height:size})
+   await sync()
+   const ok=await p.evaluate(()=>Array.from(document.querySelectorAll('#deck header,#keys button,#joinText')).every(x=>x.scrollWidth<=x.clientWidth+1))
+   assert.ok(ok,'overflow at '+size)
+  }
+  assert.deepEqual(errs,[])
+  console.log('Dokunmatik panel akışları geçti.')
+}finally{await browser.close();server.close();rmSync(directory,{recursive:true,force:true})}

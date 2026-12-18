@@ -25,8 +25,69 @@ func items(_ groupName: String = "Notetaker")->[AXUIElement] {
           let menu=children(group).first else { return [] }
     return children(menu)
 }
+enum Recorder: String, CaseIterable {
+    case pause = "--pause", resume = "--resume", stop = "--stop"
+    var labels: Set<String> {
+        switch self {
+        case .pause: return ["pause notetaker", "pause recording"]
+        case .resume: return ["resume notetaker", "resume recording"]
+        case .stop: return ["stop notetaker", "finish notetaker", "stop recording", "finish recording"]
+        }
+    }
+    var success: String {
+        switch self {
+        case .pause: return "paused"
+        case .resume: return "resumed"
+        case .stop: return "stopped"
+        }
+    }
+    func accepts(_ labels: [String]) -> Bool {
+        guard !labels.contains("start notetaker"),
+              labels.filter(self.labels.contains).count == 1 else { return false }
+        let pause = !Recorder.pause.labels.isDisjoint(with: labels)
+        let resume = !Recorder.resume.labels.isDisjoint(with: labels)
+        return !(pause && resume)
+    }
+    func verified(_ labels: [String]) -> Bool {
+        switch self {
+        case .pause: return Recorder.resume.accepts(labels)
+        case .resume: return Recorder.pause.accepts(labels)
+        case .stop: return labels.contains("start notetaker") && !hasRecorderControls(labels)
+        }
+    }
+}
+func hasRecorderControls(_ labels: [String]) -> Bool {
+    Recorder.allCases.contains { !$0.labels.isDisjoint(with: labels) }
+}
 func recording(_ list:[AXUIElement])->Bool {
-    list.contains { ["Stop Notetaker","Pause Notetaker","Resume Notetaker","Stop recording","Pause recording","Resume recording","Finish recording"].contains(title($0)) }
+    hasRecorderControls(list.map { title($0).lowercased() })
+}
+
+// Never redirect a missing meeting control to a global dictation shortcut,
+// a submenu, a confirmation dialog, or a different command.
+func recorderMenu() -> [(label: String, item: AXUIElement)] {
+    items().compactMap { item in
+        guard attr(item, "AXRole") as String? == "AXMenuItem",
+              pressable(item), children(item).isEmpty else { return nil }
+        return (title(item).lowercased(), item)
+    }
+}
+func control(_ command: Recorder) -> String {
+    guard AXIsProcessTrusted() else { return "permission" }
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: bundle).count == 1 else { return "unavailable" }
+    let menu = recorderMenu()
+    guard command.accepts(menu.map(\.label)),
+          let entry = menu.first(where: { command.labels.contains($0.label) }) else { return "unavailable" }
+    let current = recorderMenu()
+    guard command.accepts(current.map(\.label)),
+          current.contains(where: { $0.label == entry.label && CFEqual($0.item, entry.item) }),
+          title(entry.item).lowercased() == entry.label, pressable(entry.item) else { return "unavailable" }
+    guard AXUIElementPerformAction(entry.item, kAXPressAction as CFString) == .success else { return "unverified" }
+    for _ in 0..<10 {
+        Thread.sleep(forTimeInterval: 0.12)
+        if command.verified(recorderMenu().map(\.label)) { return command.success }
+    }
+    return "unverified"
 }
 
 // Electron uses several HAL clients. Check their input flags only, without
@@ -71,11 +132,10 @@ struct Snapshot: Encodable {
 
 func classify(_ labels: Set<String>, mic: Bool?, dictating: Bool) -> Snapshot {
     // Resume takes priority over Stop, which remains enabled while paused.
-    if !labels.isDisjoint(with: ["resume notetaker", "resume recording"]) {
+    if !labels.isDisjoint(with: Recorder.resume.labels) {
         return Snapshot(status: "paused", mic: mic, menu: "paused")
     }
-    if !labels.isDisjoint(with: ["pause notetaker", "stop notetaker", "finish notetaker",
-                                 "pause recording", "stop recording", "finish recording"]) {
+    if !labels.isDisjoint(with: Recorder.pause.labels) || !labels.isDisjoint(with: Recorder.stop.labels) {
         return Snapshot(status: "notetaker", mic: mic, menu: "recording")
     }
     let ready = labels.contains("start notetaker")
@@ -129,6 +189,8 @@ if Array(CommandLine.arguments.dropFirst()) == ["--status"] {
     } else {
         print(#"{"status":"unavailable","menu":"unknown"}"#)
     }
+} else if CommandLine.arguments.count == 2, let command = Recorder(rawValue: CommandLine.arguments[1]) {
+    print(control(command))
 } else {
     print(run())
 }

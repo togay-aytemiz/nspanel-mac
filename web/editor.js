@@ -44,3 +44,17 @@ document.querySelectorAll('[data-kind]').forEach(btn=>btn.onclick=async()=>{
  finally{btn.disabled=false;statusOf()}
 })
 statusOf();setInterval(()=>statusOf(),1500)
+
+async function focusMusic(save){
+ const input=el('playlist'),result=el('musicResult')
+ const options=save?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playlist:input.value})}:{}
+ try{
+  const res=await fetch('/api/focus-music',options)
+  const data=await res.json()
+  if(!res.ok){result.textContent=data.error;return}
+  if(save||!input.value)input.value=data.playlist
+  result.textContent=save?(data.playlist?'Liste kaydedildi.':'Odak müziği kapalı.'):''
+ }catch{result.textContent='Mac’e bağlanılamadı.'}
+}
+el('musicForm').onsubmit=e=>{e.preventDefault();focusMusic(true)}
+focusMusic(false)

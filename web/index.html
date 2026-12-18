@@ -9,6 +9,11 @@
 #links [hidden]{display:none}
 #links .ok{color:#8ae5c9}
 #tip{font-size:14px}
+details{margin:16px 0}summary{cursor:pointer;color:#dfd7ff;font-weight:600}
+#playlist{display:block;width:100%;font:inherit;font-size:15px;padding:10px;color:white;background:#191c2a;border:1px solid #525974;border-radius:9px;margin:8px 0}
+#musicForm label{display:block;margin-top:14px}
+#musicForm button{font-size:15px;margin-right:10px}
+#musicResult{font-size:14px;color:#d1dbf6}
 #status{font-size:15px}
 main{padding:4vh 4vw}
 @media(max-width:720px){main{padding:24px;justify-content:center}section{width:100%}}
@@ -17,4 +22,10 @@ main{padding:4vh 4vw}
 <div>Codex<span id="codexStatus"></span></div>
 <div>Spotify<span id="spotifyStatus"></span><button hidden data-kind="spotify">Otomasyon izni</button></div>
 <div>Outlook<span id="calendarStatus"></span></div>
-</div><p id="tip">Toplantı saatleri için Outlook’ta Takvim simgesine sağ tıklayıp yeni pencerede aç. Haftalık görünümde bu haftayı seç. Pencereyi küçültebilirsin.</p><p id="notice" role="status"></p><a href="/panel" target="_blank">Paneli ayrı aç ↗</a></section></main><script src="/editor.js?v=4"></script></html>
+</div><p id="tip">Toplantı saatleri için Outlook’ta Takvim simgesine sağ tıklayıp yeni pencerede aç. Haftalık görünümde bu haftayı seç. Pencereyi küçültebilirsin.</p><details><summary>Odak müziği</summary>
+<form id="musicForm">
+  <label for="playlist">Spotify çalma listesi bağlantısı</label>
+  <input id="playlist" type="text" autocomplete="off" spellcheck="false" placeholder="https://open.spotify.com/playlist/…">
+  <small>Odak başladığında Spotify açıksa bu listeyi çalmayı dener. Kapatmak için alanı boş bırakıp kaydet.</small>
+  <button>Kaydet</button><span id="musicResult" role="status"></span>
+</form></details><p id="notice" role="status"></p><a href="/panel" target="_blank">Paneli ayrı aç ↗</a></section></main><script src="/editor.js?v=5"></script></html>

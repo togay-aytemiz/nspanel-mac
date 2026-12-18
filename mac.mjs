@@ -43,12 +43,16 @@ export function listApps() {
     .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
 
-function execute(program, args, timeout = 8000) {
+function execute(program, args, timeout = 8000, input) {
   return new Promise((resolve, reject) => {
-    cp.execFile(program, args, { timeout }, (error, stdout) => {
+    const child = cp.execFile(program, args, { timeout }, (error, stdout) => {
       if (error) reject(error);
       else resolve(stdout);
     });
+    if (input !== undefined) {
+      child.stdin.on('error', reject);
+      child.stdin.end(input);
+    }
   });
 }
 
@@ -76,6 +80,8 @@ async function requestMedia(toggle, timeout) {
 }
 
 async function media(toggle) {
+  audioEpoch++;
+  resumePoint = null;
   if (await requestMedia(toggle)) {
     return toggle ? 'Oynat/duraklat komutu gönderildi.' : 'Duraklatma komutu gönderildi.';
   }
@@ -85,39 +91,111 @@ async function media(toggle) {
 
 // A browser may own Now Playing while a separate player is also audible.
 // Only contact already-running players and never toggle playback.
-const pauseOtherPlayers = `
+const audioHelper = fileURLToPath(new URL('./Away', import.meta.url));
+const wisprHelper = fileURLToPath(new URL('./Wispr', import.meta.url));
+const players = ['com.spotify.client', 'com.apple.Music', 'com.apple.TV'];
+const playerLookup = `
   ObjC.import("AppKit")
-  let ok = true
-  for (const id of ["com.spotify.client", "com.apple.Music", "com.apple.TV"]) {
+  function instance(id) {
     const instances = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id)
     // JXA can return the string "0". Never address a closed app by bundle ID.
-    if (!(Number(instances.count) > 0)) continue
+    return Number(instances.count) === 1 ? instances.objectAtIndex(0) : null
+  }
+  function point(app, player) {
     try {
-      const pid = Number(instances.objectAtIndex(0).processIdentifier)
+      const started = Number(app.launchDate.timeIntervalSince1970)
+      const track = player.currentTrack.id()
+      const position = player.playerPosition()
+      if (started > 0 && track && Number.isFinite(position) && position >= 0)
+        return {started,track,position}
+    } catch (_) {}
+    return null
+  }
+`;
+const pauseOtherPlayers = remember => playerLookup + `
+  let ok = true, count = 0, resume = null
+  for (const id of ${JSON.stringify(players)}) {
+    try {
+      const app = instance(id)
+      if (!app) continue
+      const pid = Number(app.processIdentifier)
       if (!(pid > 0)) continue
       const player = Application(pid)
-      if (player.running() && player.playerState() === "playing") player.pause()
+      if (!player.running() || player.playerState() !== "playing") continue
+      const before = ${remember} && id !== "com.apple.TV" && point(app,player)
+      if (!player.running() || player.playerState() !== "playing") continue
+      player.pause()
+      count++
+      if (before) {
+        for (let i=0; i<4 && player.playerState()==="playing"; i++) $.NSThread.sleepForTimeInterval(0.05)
+        const after = point(app,player)
+        if (after && player.playerState() === "paused" && after.track === before.track &&
+            Math.abs(after.position-before.position) < 2)
+          resume = {id,pid,started:after.started,track:after.track,position:after.position}
+      }
     } catch (_) { ok = false }
   }
-  ok ? "ok" : "partial"
+  JSON.stringify({ok,resume:count===1 && ok ? resume : null})
 `;
 
-async function pauseBeforeLock(helper) {
-  const output = await execute(helper, ['--audio'], 900).then(result => result.trim(), () => 'unknown');
-  if (output !== 'active') return output === 'idle';
-  // Bound both attempts so a stalled player cannot prevent locking.
-  const [queued, players] = await Promise.all([
-    requestMedia(false, 2200),
-    execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', pauseOtherPlayers], 2200)
-      .then(result => result.trim() === 'ok', () => false)
-  ]);
-  return queued && players;
+// Single-use, process-local proof of an observed playing → paused transition.
+// Do not persist or pass track identifiers on the command line.
+let resumePoint = null;
+let audioEpoch = 0;
+async function quiet(remember = true) {
+  const epoch = ++audioEpoch;
+  if (!remember) resumePoint = null;
+  const output = await execute(audioHelper, ['--audio'], 900).then(result => result.trim(), () => 'unknown');
+  if (output === 'idle') return 'idle';
+  resumePoint = null;
+  if (output !== 'active') return 'unknown';
+  // Address known players first so that a system pause can't race their state check.
+  const result = await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', pauseOtherPlayers(remember)], 1800)
+    .then(JSON.parse).catch(() => null);
+  const queued = await requestMedia(false, 1400);
+  if (remember && epoch === audioEpoch && result?.ok && result.resume) {
+    resumePoint = {at:Date.now(),data:result.resume};
+  }
+  return queued && result?.ok === true ? 'paused' : 'unknown';
+}
+
+const resumePlayer = playerLookup + `
+  function restore() {
+    const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+    const saved = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(input,$.NSUTF8StringEncoding)))
+    if (!["com.spotify.client","com.apple.Music"].includes(saved.id)) return "unavailable"
+    const app = instance(saved.id)
+    if (!app || Number(app.processIdentifier) !== saved.pid) return "unavailable"
+    const player = Application(saved.pid)
+    if (!player.running() || player.playerState() !== "paused") return "unavailable"
+    const now = point(app,player)
+    if (!now || now.started !== saved.started || now.track !== saved.track ||
+        Math.abs(now.position-saved.position) > 0.25 || player.playerState() !== "paused") return "unavailable"
+    player.play()
+    for (let i=0; i<5; i++) {
+      $.NSThread.sleepForTimeInterval(0.1)
+      if (player.playerState() === "playing" && player.currentTrack.id() === saved.track) return "restored"
+    }
+    return "unknown"
+  }
+  restore()
+`;
+
+async function restoreAudio() {
+  const saved = resumePoint;
+  resumePoint = null;
+  audioEpoch++;
+  if (!saved || Date.now() - saved.at > 6 * 3600000) return 'unavailable';
+  try {
+    const result = await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', resumePlayer],
+      2200, JSON.stringify(saved.data));
+    return ['restored','unavailable'].includes(result.trim()) ? result.trim() : 'unknown';
+  } catch { return 'unknown'; }
 }
 
 async function stepAway() {
-  const helper = fileURLToPath(new URL('./Away', import.meta.url));
-  const mediaOK = await pauseBeforeLock(helper);
-  const lock = await execute(helper, ['--lock'], 5000).then(result => result.trim(), () => 'unverified');
+  const mediaOK = await quiet(false) !== 'unknown';
+  const lock = await execute(audioHelper, ['--lock'], 5000).then(result => result.trim(), () => 'unverified');
   if (lock === 'permission') throw new Error('Mac kilitlenemedi. Masa Paneli için Erişilebilirlik iznini kontrol et.');
   if (lock !== 'locked') throw new Error('Ekran kilidi doğrulanamadı. Ayrılmadan önce Mac’i kontrol et.');
   try {
@@ -167,6 +245,8 @@ let lastWispr = -Infinity;
 async function startNotetaker() {
   if (performance.now() - lastWispr < 5000) return 'Wispr isteği zaten gönderildi.';
   lastWispr = performance.now();
+  resumePoint = null;
+  await quiet();
   try {
     await execute('/usr/bin/open', ['-b', 'com.electron.wispr-flow']);
   } catch {
@@ -174,7 +254,7 @@ async function startNotetaker() {
   }
   let state;
   try {
-    state = (await execute(fileURLToPath(new URL('./Wispr', import.meta.url)), ['--start'])).trim();
+    state = (await execute(wisprHelper, ['--start'])).trim();
   } catch {
     throw new Error('Wispr açıldı. Kayıt durumunu Mac’te kontrol et.');
   }
@@ -188,10 +268,56 @@ async function startNotetaker() {
   }
 }
 
+async function recorder(command) {
+  if (!['pause','resume','stop'].includes(command)) throw new Error('Geçersiz kayıt işlemi.');
+  const result = await execute(wisprHelper, ['--' + command], 3500).then(s => s.trim(), () => 'unverified');
+  const [expected, message] = {
+    pause: ['paused','Not kaydı duraklatıldı.'],
+    resume: ['resumed','Not kaydı devam ediyor.'],
+    stop: ['stopped','Not kaydı durduruldu.']
+  }[command];
+  if (result === expected) return message;
+  if (result === 'permission') throw new Error('Masa Paneli için Erişilebilirlik iznini kontrol et.');
+  if (result === 'unavailable') throw new Error('Wispr Notetaker’da bu kayıt kontrolü kullanılamıyor.');
+  throw new Error('Kayıt durumu doğrulanamadı. Wispr’ı kontrol et.');
+}
+
 export async function runMac(action) {
   switch (action?.type) {
+    case 'focusMusic': {
+      if (!/^[A-Za-z0-9]{22}$/.test(action.playlist)) throw Error('Spotify listesi geçersiz.');
+      // Only an explicitly configured playlist in an existing Spotify process.
+      const script = playerLookup + `
+        function music(){
+          const app = instance("com.spotify.client")
+          if (!app) return "closed"
+          const pid = Number(app.processIdentifier)
+          if (!(pid > 0)) return "closed"
+          const player = Application(pid)
+          if (!player.running()) return "closed"
+          player.playTrack("spotify:playlist:${action.playlist}")
+          return "sent"
+        }
+        music()
+      `;
+      try {
+        const result = await execute('/usr/bin/osascript', ['-l','JavaScript','-e',script], 1800);
+        return result.trim();
+      } catch { throw Error('Odak başladı. Spotify listesini kontrol et.'); }
+    }
     case 'away': return stepAway();
-    case 'wispr': return startNotetaker();
+    case 'quiet': return quiet(action.remember !== false);
+    case 'restoreAudio': return restoreAudio();
+    case 'recorder': return recorder(action.command);
+    case 'wispr':
+      try {
+        const message = await startNotetaker();
+        return {message, canRestore:!!resumePoint};
+      }
+      catch (error) {
+        if (resumePoint && Date.now() - resumePoint.at <= 6 * 3600000) error.canReturn = true;
+        throw error;
+      }
     case 'app': {
       const app = installed().get(action.id);
       if (!app) throw new Error('Uygulama bu Mac’te bulunamadı.');

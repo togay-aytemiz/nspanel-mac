@@ -85,15 +85,230 @@ function render(config){
   }
   if(config.labels){const t=document.createElement('span');t.textContent=s.label;b.appendChild(t)}
   decorate(b,s)
+  if(s.icon==='timer'||s.icon==='cup')timerButton(b,i,s.icon==='cup'?'break':'focus')
  })
 }
+// Long holds replace the tap. Touch events also cover older NSPanel WebViews.
+function timerButton(b,slot,kind){
+ b.dataset.label=b.getAttribute('aria-label')
+ const dial=document.createElement('div')
+ dial.className='miniDial';dial.hidden=true
+ dial.appendChild($('counter').querySelector('svg').cloneNode(true))
+ dial.appendChild(document.createElement('b'))
+ b.insertBefore(dial,b.firstChild)
+ let timeout,x,y,blockUntil=0,held=false
+ const cancel=()=>clearTimeout(timeout)
+ function start(e){
+  if(e.button>0||!$('sheet').hidden||running||macLocked)return
+  cancel();blockUntil=0;held=false
+  const point=e.touches?e.touches[0]:e
+  x=point.clientX;y=point.clientY
+  timeout=setTimeout(()=>{
+   held=true;blockUntil=Date.now()+1200
+   if(!macLocked&&!running&&online&&!$('deck').hidden&&$('style').hidden&&panel.contains(b))chooseLength(slot,kind)
+  },540)
+ }
+ function move(e){
+  const point=e.touches?e.touches[0]:e
+  if(!point||Math.abs(point.clientX-x)>12||Math.abs(point.clientY-y)>12){
+   cancel();blockUntil=Date.now()+600
+  }
+ }
+ if(window.PointerEvent){
+  b.onpointerdown=start;b.onpointermove=move
+  b.onpointerleave=b.onpointerup=b.onpointercancel=cancel
+ }else{
+  b.ontouchstart=b.onmousedown=start;b.ontouchmove=b.onmousemove=move
+  b.ontouchend=b.ontouchcancel=b.onmouseup=b.onmouseleave=cancel
+ }
+ // Android can retarget the synthetic click to a newly revealed preset.
+ b.addEventListener('touchend',e=>{if(held)e.preventDefault()},{passive:false})
+ b.oncontextmenu=e=>e.preventDefault()
+ b.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();chooseLength(slot,kind)}}
+ b.onclick=()=>{
+  cancel()
+  if(Date.now()<blockUntil||!$('sheet').hidden)return
+  if(timer&&timerKind()===kind)showTimer(true)
+  else if(kind==='focus'&&meetingSoon())chooseLength(slot,kind)
+  else run(slot)
+ }
+}
+function meetingSoon(){
+ const left=live&&live.calendar&&live.calendar.start-(Date.now()+offset)
+ return left>0&&left<=300000
+}
+function timerKind(){
+ return timer.kind||(timer.total===300000?'break':'focus')
+}
+function chooseLength(slot,kind){
+ const rest=kind==='break'
+ const options=rest?[5,10,15]:[15,25,45,60]
+ $('lengths').classList.toggle('mola',rest)
+ $('lengthTip').textContent=!rest&&meetingSoon()?'Toplantı başlamak üzere. Yine de süre seçebilirsin.':timer?'Seçtiğin süre mevcut sayacın yerini alır.':
+  rest?'Molan kaç dakika sürsün?':'Seçtiğin süre toplantıya göre kısaltılmaz.'
+ $('presets').textContent=''
+ for(const minutes of options){
+  const b=button($('presets'),String(minutes),()=>{
+   closeSheet();run(slot,false,minutes)
+  })
+  b.classList.toggle('defaultTime',minutes===(rest?5:25))
+  const unit=document.createElement('small');unit.textContent='dk';b.appendChild(unit)
+ }
+ openSheet('lengths',rest?'Mola süresi':'Odak süresi')
+}
+function timerTiles(now,str='',fraction=0){
+ for(const icon of ['timer','cup']){
+  const b=keyByIcon(icon)
+  if(!b)continue
+  const rest=icon==='cup',kind=rest?'break':'focus'
+  const active=!!timer&&timerKind()===kind
+  const dial=b.querySelector('.miniDial'),label=b.querySelector('span')
+  if(!dial)continue
+  dial.hidden=!active
+  b.querySelector('svg:not(.ring)').style.display=active?'none':''
+  b.classList.toggle('timed',active)
+  b.classList.toggle('stopped',active&&!timer.end)
+  let text=b.dataset.label
+  if(active){
+   const digits=dial.querySelector('b')
+   digits.textContent=str
+   digits.classList.toggle('long',str.length>5)
+   dial.querySelector('.arc').style.strokeDashoffset=String(345.5752*(1-fraction))
+   text=!timer.end?'Bekliyor':rest?'Mola':'Odak'
+  }else if(!rest){
+   const start=live&&live.calendar&&live.calendar.start
+   const mins=Math.ceil((start-now)/60000)-5
+   if(mins>0&&mins<25)text='Odak · '+mins+' dk'
+   else if(meetingSoon())text='Odak'
+  }
+  if(label&&label.textContent!==text)label.textContent=text
+  b.setAttribute('aria-label',(active?(rest?'Mola ':'Odak ')+str:text)+'. Süre seçmek için basılı tut.')
+ }
+}
+
+let sheetMode='',priorFocus=null,nearby=[],canReturn=false,noticeUntil=0
+let noteVisible=false,phoneSession=false
+function openSheet(mode,title,icon){
+ if(macLocked||!online||!$('pair').hidden)return
+ if(!sheetMode)priorFocus=document.activeElement
+ sheetMode=mode
+ dismissToast()
+ $('sheetTitle').textContent=title
+ $('sheetIcon').hidden=!icon
+ if(icon)$('sheetIcon').src='/icons/'+icon+'.png'
+ $('recordTime').hidden=mode!=='recording'
+ for(const section of ['recording','lengths','meetingList','afterNote'])$(section).hidden=section!==mode
+ $('sheet').hidden=false
+ $('closeSheet').focus()
+}
+function closeSheet(){
+ if(!sheetMode)return
+ $('sheet').hidden=true;sheetMode=''
+ if(priorFocus&&panel.contains(priorFocus)&&!macLocked)priorFocus.focus()
+ priorFocus=null
+}
+$('sheet').onclick=e=>{if(e.target===$('sheet'))closeSheet()}
+$('closeSheet').onclick=$('later').onclick=closeSheet
+document.addEventListener('keydown',e=>{
+ if(!sheetMode)return
+ if(e.key==='Escape')closeSheet()
+ if(e.key==='Tab'){
+  const all=Array.from($('sheet').querySelectorAll('button')).filter(b=>!b.disabled&&b.offsetWidth)
+  const index=all.indexOf(document.activeElement)
+  e.preventDefault()
+  all[(index+(e.shiftKey?-1:1)+all.length)%all.length].focus()
+ }
+})
+function meetingTime(m){
+ const d=new Date(m.start)
+ return two(d.getHours())+':'+two(d.getMinutes())
+}
+function upcoming(now){
+ const data=live&&live.calendar
+ const list=data&&Array.isArray(data.meetings)?data.meetings:[]
+ const before=nearby
+ nearby=callId?[]:list.filter(m=>Math.abs(m.start-now)<=300000)
+ if(sheetMode==='meetingList'&&nearby.map(m=>m.id).join()!==before.map(m=>m.id).join())closeSheet()
+ const first=nearby[0]
+ $('upcoming').hidden=!first
+ $('counter').hidden=!timer||!!first
+ $('date').hidden=!!callId||!!first
+ if(!first)return
+ const many=nearby.length>1,mins=Math.ceil((first.start-now)/60000)
+ $('meetingName').textContent=many?nearby.length+' toplantı':first.title
+ $('meetingWhen').textContent=meetingTime(first)+' · '+(many?'Toplantı seç':mins>0?mins+' dk kaldı':'Başladı')
+ $('joinText').textContent=many?'Seç':first.canJoin?'Katıl':'Aç'
+}
+function join(item){
+ closeSheet()
+ panelAction('join',{id:item.id},'Toplantı açılıyor…')
+}
+$('upcoming').onclick=()=>{
+ if(!nearby.length||running)return
+ if(nearby.length===1){join(nearby[0]);return}
+ $('meetingList').textContent=''
+ for(const item of nearby){
+  const b=button($('meetingList'),'',()=>join(item))
+  for(const [tag,text] of [['b',meetingTime(item)],['span',item.title],['strong',item.canJoin?'Katıl':'Aç']]){
+   const part=document.createElement(tag);part.textContent=text;b.appendChild(part)
+  }
+ }
+ openSheet('meetingList','Toplantı seç','teams')
+}
+async function panelAction(path,body,progress){
+ if(!online||macLocked||running||acting)return
+ running=true
+ try{
+  if(progress)toast(progress,6000)
+  const result=await api(path,body)
+  if(path==='return'){phoneSession=false;closeSheet()}
+  if(path!=='recorder')toast(result.message,2800,'ok')
+  await sync(true)
+ }catch(e){toast(e.message,3500,'error');await sync(true)}
+ finally{running=false}
+}
+for(let i=0;i<66;i++){
+ const bar=document.createElement('i')
+ bar.style.height=(12+Math.abs(Math.sin(i*.25)*Math.sin(i*1.63))*78)+'%'
+ bar.style.animationDelay=(-i*.17)+'s'
+ $('wave').appendChild(bar)
+}
+function noteSheet(){openSheet('recording','Telefon notu','wispr')}
+function phoneTick(mode,duration){
+ const recording=mode==='notetaker'||mode==='paused',paused=mode==='paused'
+ if(recording){
+  phoneSession=canReturn
+  if(!noteVisible&&(!callId||noticeUntil>Date.now())&&(!sheetMode||sheetMode==='afterNote'))noteSheet()
+  noticeUntil=0
+  $('recordTime').textContent=duration
+  $('sheet').classList.toggle('paused',paused)
+  $('holdNote').querySelector('span').textContent=paused?'Sürdür':'Duraklat'
+  $('noteIcon').setAttribute('d',paused?'M6 3L21 12 6 21Z':'M5 4h5v16H5ZM14 4h5v16h-5Z')
+  $('recordHint').textContent=(paused?'Not alma duraklatıldı.':'Wispr not alıyor.')+(timer&&timer.pausedBy==='wispr'?' Odak sayacı bekliyor.':'')
+ }else{
+  if(sheetMode==='recording')closeSheet()
+  if(!canReturn)phoneSession=false
+  if(phoneSession&&mode==='idle'&&live.wispr&&live.wispr.status==='idle'&&canReturn&&!callId){
+   phoneSession=false
+   $('returnHint').textContent=timer&&timer.pausedBy==='wispr'?
+    'Odak sayacını ve varsa duraklatılan müziği sürdür.':'Varsa duraklatılan müziği sürdür.'
+   if(!sheetMode)openSheet('afterNote','Not tamamlandı','wispr')
+  }
+  if(sheetMode==='afterNote'&&(!canReturn||mode==='dictation'))closeSheet()
+ }
+ noteVisible=recording
+}
+$('holdNote').onclick=()=>panelAction('recorder',{command:$('sheet').classList.contains('paused')?'resume':'pause'})
+$('stopNote').onclick=()=>panelAction('recorder',{command:'stop'})
+$('restore').onclick=()=>panelAction('return',{})
+
 function two(n){return ('0'+n).slice(-2)}
 function setLocked(locked){
  // A missing observation (e.g. while the Mac sleeps) cannot confirm an unlock.
  if(typeof locked!=='boolean'||locked===macLocked)return
  macLocked=locked
  if(locked){
-  dismissToast()
+  closeSheet();dismissToast()
   $('confirmCall').hidden=true;confirming=null
   if(!$('indices').childElementCount){
    for(let i=0;i<60;i++){
@@ -135,17 +350,17 @@ function tick(){
  if(macLocked){clockTick(now);return}
  $('clock').textContent=two(now.getHours())+':'+two(now.getMinutes())
  $('date').textContent=now.toLocaleDateString('tr-TR',{day:'numeric',month:'short',weekday:'short'})
- $('counter').hidden=!timer
- $('date').hidden=!!timer||!!callId
+ upcoming(now.getTime())
  liveTick(now.getTime())
- if(!timer){if(!$('timer').hidden)showTimer(false);return}
+ if(!timer){timerTiles(now.getTime());if(!$('timer').hidden)showTimer(false);return}
  const s=Math.max(0,Math.ceil((timer.end?timer.end-now.getTime():timer.remaining)/1000))
  const str=(s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)
- const isBreak=timer.total===300000
- const mode=isBreak?'Mola':timer.total===1500000?'Odak':'Sayaç'
+ const isBreak=timerKind()==='break'
+ const mode=isBreak?'Mola':'Odak'
  const paused=!timer.end
  const left=paused?timer.remaining:Math.max(0,timer.end-now.getTime())
  const fraction=Math.min(1,left/timer.total)
+ timerTiles(now.getTime(),str,fraction)
  arcs.forEach(arc=>{
   arc.style.strokeDashoffset=String(345.5752*(1-fraction))
   arc.style.visibility=s?'visible':'hidden'
@@ -164,7 +379,11 @@ function tick(){
  $('pause').hidden=!s
  $('pauseText').textContent=paused?'Sürdür':'Duraklat'
  $('stateIcon').setAttribute('d',paused?'M6 3L21 12 6 21Z':'M5 4h5v16H5ZM14 4h5v16h-5Z')
- if($('meeting').hidden&&!s&&timer.end&&Number(localStorage.closedTimer)!==timer.end&&$('timer').hidden)showTimer(true)
+ if(nearby.length&&!s&&timer.end&&Number(localStorage.closedTimer)!==timer.end){
+  localStorage.closedTimer=timer.end
+  if(!$('timer').hidden)showTimer(false)
+ }
+ if(!sheetMode&&$('style').hidden&&$('meeting').hidden&&!s&&timer.end&&Number(localStorage.closedTimer)!==timer.end&&$('timer').hidden)showTimer(true)
 }
 let sequence=0,pollStarted=0
 async function sync(force=false){
@@ -179,7 +398,8 @@ async function sync(force=false){
   offset=state.now-Date.now()
   setLocked(state.live&&state.live.locked)
   if(macLocked){tick();return}
-  if(state.config)render(state.config)
+  if(state.config){closeSheet();render(state.config)}
+  canReturn=state.canReturn===true
   revision=state.revision;timer=state.timer;online=true
   $('pair').hidden=true;$('deck').hidden=!$('timer').hidden
   updateLive(state.live)
@@ -187,7 +407,7 @@ async function sync(force=false){
   tick()
  }catch(e){
   if(request!==sequence)return
-  online=false
+  online=false;closeSheet();canReturn=false
   if(macLocked&&e.status!==401)return
   setLocked(false)
   if(callId)leaveCallView()
@@ -197,19 +417,24 @@ async function sync(force=false){
   }else toast('Mac’e bağlanılamadı. Bağlantı yeniden deneniyor.',3000,'error')
  }finally{if(request===sequence)polling=false}
 }
-async function run(slot,fromCall=false){
+async function run(slot,fromCall=false,minutes){
  if(macLocked||running||(!fromCall&&!$('meeting').hidden)||Date.now()<guardUntil)return
  if(!online){sync();return}
  running=true
  try{
   const icon=$('keys').children[slot].dataset.icon,wispr=icon==='wispr'
   if(icon==='away')toast('Medya duraklatılıyor, Mac kilitleniyor…',7500)
-  if(wispr)toast('Wispr açılıyor…',7500)
-  const r=await api('run',{slot,revision})
+  if(wispr){
+   if(noteVisible){noteSheet();return}
+   if(live&&live.wispr&&live.wispr.status==='dictation'){toast('Önce dikteyi bitir.');return}
+   noticeUntil=Date.now()+15000
+   toast('Notetaker başlatılıyor…',10000)
+  }
+  const r=await api('run',{slot,revision,minutes})
   if(r.errors.length)toast(r.errors.join(' '),4500,'error')
-  else if(r.messages.indexOf('Geri sayım başladı.')<0)toast(r.messages.join(' '),wispr?3400:2200,wispr?'info':'ok')
+  else if(r.messages.indexOf('Geri sayım başladı.')<0&&!(wispr&&noteVisible))toast(r.messages.join(' '),wispr?3400:2200,wispr?'info':'ok')
   await sync(true)
-  if(timer&&r.messages.indexOf('Geri sayım başladı.')>=0)showTimer(true)
+  if(!r.errors.length&&timer&&r.messages.indexOf('Geri sayım başladı.')>=0)dismissToast()
  }catch(e){toast(e.message,3500,'error');sync()}finally{running=false}
 }
 async function change(command){
@@ -382,6 +607,7 @@ function showWispr(w,now){
  const duration=(seconds>=3600?Math.floor(seconds/3600)+':':'')+two(Math.floor(seconds/60)%60)+':'+two(seconds%60)
  const label=dictating?'Dikte':paused?'Duraklatıldı':notes?'Notetaker':''
  const description=label+(notes?' · '+duration:'')
+ phoneTick(mode,duration)
  if(b.dataset.mode===mode&&b.dataset.info===description)return
  b.dataset.mode=call.dataset.mode=mode
  b.dataset.info=description
@@ -457,6 +683,7 @@ function updateLive(data){
 }
 function openCall(){
  if(!callId)return
+ closeSheet()
  guardUntil=Date.now()+650
  restoreTimer=!$('timer').hidden
  $('timer').hidden=$('style').hidden=true;dismissToast()

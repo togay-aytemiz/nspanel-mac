@@ -1,6 +1,8 @@
-<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Masa</title><link rel="stylesheet" href="/panel.css?v=17">
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Masa</title><link rel="stylesheet" href="/panel.css?v=18">
 <body><main id="screen"><div id="bg"></div>
-<section id="deck" hidden><header><b id="clock"></b><span id="date"></span><button hidden id="backCall">Görüşme</button><button id="settings" aria-label="Görünüm">⚙</button><button id="counter" hidden><svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+<section id="deck" hidden><header><b id="clock"></b><span id="date"></span><button id="upcoming" hidden>
+  <img src="/icons/teams.png" alt=""><span><b id="meetingName"></b><small id="meetingWhen"></small></span><strong id="joinText"></strong>
+</button><button hidden id="backCall">Görüşme</button><button id="settings" aria-label="Görünüm">⚙</button><button id="counter" hidden><svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
   <circle class="track" r="55" cx="60" cy="60"/>
   <circle class="arc" r="55" cx="60" cy="60" transform="rotate(-90 60 60)" stroke-dasharray="345.5752"/>
 </svg><span id="shortTime"></span></button></header>
@@ -56,6 +58,28 @@
     <button id="confirmYes"></button><button id="confirmCancel">Vazgeç</button>
   </div>
 </section>
+<section id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheetCard">
+    <header><img id="sheetIcon" alt="" hidden><h2 id="sheetTitle"></h2>
+      <time id="recordTime" hidden></time>
+      <button id="closeSheet" aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+    <div id="lengths" hidden><p id="lengthTip"></p><div id="presets"></div></div>
+    <div id="meetingList" hidden></div>
+    <div id="recording" hidden>
+      <div id="wave" aria-hidden="true"></div>
+      <p id="recordHint"></p>
+      <div class="sheetActions">
+        <button id="holdNote"><svg viewBox="0 0 24 24"><path id="noteIcon"/></svg><span></span></button>
+        <button id="stopNote"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Notu bitir</button>
+      </div>
+    </div>
+    <div id="afterNote" hidden>
+      <p id="returnHint"></p>
+      <div class="sheetActions"><button id="later">Şimdi değil</button><button id="restore">Kaldığım yere dön</button></div>
+    </div>
+  </div>
+</section>
 <section id="lockClock" hidden aria-label="Mac kilitli">
   <svg viewBox="-160 -160 320 320" aria-hidden="true">
     <defs>
@@ -88,4 +112,4 @@
 <aside role="status" aria-atomic="true" id="toast">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path id="toastIcon"/></svg>
   <span id="toastText"></span>
-</aside></main><script src="/panel.js?v=17"></script></body></html>
+</aside></main><script src="/panel.js?v=18"></script></body></html>
