@@ -14,8 +14,6 @@ panel.addEventListener('click',e=>{
 },true)
 const icons={
  media:'<path d="M4 4L15 12L4 20Z" fill="currentColor"/><path d="M18 5V19M22 5V19" stroke-width="2.4"/>',
- timer:'<circle cx="12" cy="14" r="8.3"/><path d="M10 2h4M12 6V2M18 8l2-2M12 10v4l3 2"/>',
- cup:'<path d="M3 9h14v6a6 6 0 01-6 6H9a6 6 0 01-6-6ZM17 10h2a3 3 0 010 6h-2M6 3v2m4-2v2m4-2v2"/>'
 }
 const names={dusk:'Gün batımı',sea:'Okyanus',forest:'Orman',plain:'Gece'}
 let revision=0,timer=null,offset=0,pin='',running=false,online=false,polling=false,hide
@@ -165,7 +163,7 @@ function timerTiles(now,str='',fraction=0){
   const dial=b.querySelector('.miniDial'),label=b.querySelector('span')
   if(!dial)continue
   dial.hidden=!active
-  b.querySelector('svg:not(.ring)').style.display=active?'none':''
+  b.querySelector('img').hidden=active
   b.classList.toggle('timed',active)
   b.classList.toggle('stopped',active&&!timer.end)
   let text=b.dataset.label
