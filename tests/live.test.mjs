@@ -1,0 +1,142 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createLive,spotifyState,teamsState} from '../live.mjs'
+test('Spotify yalnızca izin verilen kapakları taşır, oynatma saniyesini ms yapar',()=>{
+ const input={status:'track',title:'A',artist:'B',duration:250000,position:2.5,cover:'https://i.scdn.co/image/ab1234567890',token:'private',playing:true}
+ const value=spotifyState(input)
+ assert.equal(value.position,2500);assert.equal(value.cover,input.cover)
+ assert.equal(value.token,undefined)
+ assert.equal(spotifyState({...input,cover:'https://other.invalid/image/ab1234567890'}).cover,null)
+ assert.equal(spotifyState({status:'track'}).status,'idle')
+})
+test('Bildirimler sınırlı, yetki yokken komut yok',()=>{
+ const result=teamsState({trusted:true,badge:5,active:true,controls:['mic','run'],content:'secret'})
+ assert.equal(result.badge,5);assert.deepEqual(result.controls,['mic']);assert.equal(result.content,undefined)
+ assert.equal(teamsState({trusted:false,badge:5,active:true}).active,false)
+})
+test('Toplantı oturumu değişince komut reddi ve onay gerekliliği',async()=>{
+ let now=10000,call={active:false,trusted:true},commands=[]
+ const live=createLive({clock:()=>now,runner:async(name,args)=>{
+  if(name==='Outlook')return {status:'ok',start:null}
+  if(!args.length)return call
+  commands.push(args[0]);return {ok:true}
+ },readMusic:async()=>({status:'idle'}),readCode:async()=>({state:'idle'})})
+ async function poll(dt=2500){now+=dt;live.state();await live.settled();return live.state().teams}
+ assert.equal((await poll()).active,false)
+ await assert.rejects(live.control({command:'mic'}))
+ call={active:true,trusted:true,sharing:false,controls:['mic','camera','share','leave']}
+ const {session}=await poll()
+ await assert.rejects(live.control({session,command:'foo'}))
+ await assert.rejects(live.control({session,command:'leave'}))
+ await assert.rejects(live.control({session,command:'stopShare',confirmed:true}))
+ await live.control({session,command:'mic'})
+ await assert.rejects(live.control({session,command:'mic'}))
+ await live.settled()
+ await poll()
+ await live.control({session,command:'camera'})
+ await live.settled()
+ call.sharing=true
+ await poll()
+ await assert.rejects(live.control({session,command:'stopShare'}))
+ await live.control({session,command:'stopShare',confirmed:true})
+ await live.settled()
+ await poll()
+ await live.control({session,command:'leave',confirmed:true})
+ await live.settled(); call.active=false
+ assert.equal((await poll()).controls.length,0)
+ assert.equal((await poll()).active,false)
+ call.active=true
+ assert.notEqual((await poll()).session,session)
+ await assert.rejects(live.control({session,command:'leave',confirmed:true}))
+ assert.deepEqual(commands,['mic','camera','stopShare','leave'])
+})
+
+test('Wispr dikte, Notetaker, duraklatma ve durdurma birbirinden bağımsızdır',async()=>{
+ let now=1500000,reading={status:'dictation',mic:true},meta=null
+ const live=createLive({clock:()=>now,runner:async(name,args)=>{
+  if(name==='Away')return {locked:false}
+  if(name!=='Wispr')return {}
+  assert.deepEqual(args,['--status'])
+  if(!reading)throw Error('timeout')
+  return {...reading,private:'never forward'}
+ },readMeeting:()=>meta,readMusic:async()=>({}),readCode:async()=>({})})
+ async function poll(ms=1200){now+=ms;return (await live.panelState()).wispr}
+ assert.deepEqual(await poll(),{status:'dictation',at:now})
+ reading={status:'idle',mic:false}
+ assert.equal((await poll()).status,'idle')
+ reading={status:'notetaker',mic:true}
+ meta={started:now-120000,capturing:true}
+ assert.deepEqual(await poll(),{status:'notetaker',elapsedMs:121200,at:now})
+ reading={status:'paused',mic:false}
+ const paused=await poll()
+ assert.equal(paused.status,'paused')
+ assert.equal((await poll(3000)).elapsedMs,paused.elapsedMs)
+ reading={status:'notetaker',mic:true}
+ assert.equal((await poll()).elapsedMs,paused.elapsedMs)
+ assert.equal((await poll()).elapsedMs,paused.elapsedMs+1200)
+ reading={status:'idle',mic:false}
+ assert.deepEqual(await poll(),{status:'idle',at:now})
+ meta=null;reading={status:'notetaker',mic:true}
+ assert.equal((await poll()).elapsedMs,0)
+ reading=null
+ assert.equal((await poll()).status,'unavailable')
+ reading={status:'dictation',mic:true};meta={started:now-3000,capturing:true}
+ assert.equal((await poll()).status,'notetaker')
+ reading={status:'dictation',mic:true};meta=null
+ assert.equal((await poll()).status,'dictation')
+})
+
+test('Mac kilitliyken yalnız kilit bilgisi döner, kilit açıldığında veriler yeniden okunur',async()=>{
+ let now=1000,locked=true
+ const calls=[]
+ const live=createLive({clock:()=>now,runner:async(name,args)=>{
+   calls.push([name,args])
+   if(name==='Away')return {locked,private:'never forward'}
+   if(name==='Teams')return {trusted:true,active:true,controls:['mic'],badge:3}
+   if(name==='Wispr')return {status:'idle'}
+   return {status:'ok',badge:2}
+ },readMusic:async()=>{calls.push(['music']);return {status:'track',title:'private'}},
+ readCode:async()=>{calls.push(['code']);return {state:'working'}}})
+ const [first,second]=await Promise.all([live.panelState(),live.panelState()])
+ assert.deepEqual(first,{locked:true})
+ assert.deepEqual(second,first)
+ await live.panelState()
+ live.state()
+ assert.deepEqual(calls,[['Away',['--status']]])
+ locked=false;now+=1100
+ assert.equal((await live.panelState()).locked,false)
+ await live.settled()
+ const unlocked=await live.panelState()
+ assert.equal(unlocked.spotify.title,'private')
+ assert.equal(unlocked.teams.active,true)
+ const session=unlocked.teams.session
+ locked=true;now+=1100
+ assert.deepEqual(await live.panelState(),{locked:true})
+ await assert.rejects(live.control({session,command:'mic'}))
+ locked=false;now+=1100
+ await live.panelState();await live.settled()
+ assert.notEqual((await live.panelState()).teams.session,session)
+ assert.equal(calls.filter(([name])=>name==='music').length,2)
+})
+
+test('Kilit durumu okunamazsa null döner, eski medya sonucu yeni oturuma taşınmaz',async()=>{
+ let now=0,probe={locked:false},finish
+ const live=createLive({clock:()=>now,runner:async name=>{
+   if(name!=='Away')return {}
+   if(!probe)throw Error('timeout')
+   return probe
+ },readCode:()=>({}),readMusic:()=>new Promise(resolve=>{finish=resolve})})
+ await live.panelState()
+ const stale=finish
+ now+=1100;probe=null
+ assert.deepEqual(await live.panelState(),{locked:null})
+ now+=1100;probe={locked:'false'}
+ assert.deepEqual(await live.panelState(),{locked:null})
+ now+=1100;probe={locked:false}
+ await live.panelState()
+ finish({status:'idle'})
+ await live.settled()
+ stale({status:'track',title:'private'})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.deepEqual((await live.panelState()).spotify,{status:'idle'})
+})

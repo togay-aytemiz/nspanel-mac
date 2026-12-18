@@ -1,0 +1,22 @@
+# Yerel panel durumu ve eşleşme bilgileri
+panel.json
+panel.json.tmp
+.env
+.env.*
+*.log
+*.sqlite*
+*.jsonl
+
+# macOS ve yerel derleme çıktıları
+.DS_Store
+._*
+*.app/
+*.dSYM/
+.build/
+node_modules/
+/Away
+/Calendar
+/Host
+/Outlook
+/Teams
+/Wispr

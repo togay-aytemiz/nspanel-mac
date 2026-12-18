@@ -1,0 +1,91 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Masa</title><link rel="stylesheet" href="/panel.css?v=17">
+<body><main id="screen"><div id="bg"></div>
+<section id="deck" hidden><header><b id="clock"></b><span id="date"></span><button hidden id="backCall">Görüşme</button><button id="settings" aria-label="Görünüm">⚙</button><button id="counter" hidden><svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+  <circle class="track" r="55" cx="60" cy="60"/>
+  <circle class="arc" r="55" cx="60" cy="60" transform="rotate(-90 60 60)" stroke-dasharray="345.5752"/>
+</svg><span id="shortTime"></span></button></header>
+<div id="keys"></div></section>
+<section id="pair" hidden><h1>Mac’e bağlan</h1><p>Mac’ten yeni kod al ve buraya gir.</p><b id="digits"></b><div id="pad"></div><div id="warning"></div></section>
+<section id="timer" hidden class="overlay" aria-label="Geri sayım">
+  <div class="timer-nav">
+    <button class="back"><svg viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>Tuşlara dön</button>
+    <span id="timerClock"></span>
+  </div>
+  <div class="dial"><svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+  <circle class="track" r="55" cx="60" cy="60"/>
+  <circle class="arc" r="55" cx="60" cy="60" transform="rotate(-90 60 60)" stroke-dasharray="345.5752"/>
+</svg>
+    <span id="mode"></span>
+    <strong id="time" role="timer"></strong>
+    <span id="caption" role="status"></span>
+  </div>
+  <div class="controls">
+    <button id="restart"><svg viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1 1 8 M4 4v5h5"/></svg>Baştan</button>
+    <button id="pause"><svg viewBox="0 0 24 24"><path id="stateIcon"/></svg><span id="pauseText"></span></button>
+    <button id="reset"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Bitir</button>
+  </div>
+</section>
+<section id="style" class="overlay" hidden><h2>Arka plan</h2><div id="choices"></div><button class="back">Tuşlara dön</button></section>
+<section id="meeting" aria-label="Teams kumandası" hidden>
+  <header>
+    <img src="/icons/teams.png" alt="">
+    <div><b>Teams</b><small id="callStatus">Toplantı sürüyor</small></div>
+    <button id="callWispr" aria-label="Wispr ile not almaya başla" hidden><img src="/icons/wispr.png" alt=""><span>Wispr</span></button>
+    <button id="toKeys"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tuşlar</button>
+  </header>
+  <div class="call-grid">
+    <button id="mic">
+      <svg viewBox="0 0 32 32"><rect x="12" y="3" width="8" height="16" rx="4"/><path d="M7 14v1a9 9 0 0018 0v-1M16 24v5M12 29h8"/><path class="slash" d="M4 4l24 24"/></svg>
+      <span>Mikrofon</span><small></small>
+    </button>
+    <button id="camera">
+      <svg viewBox="0 0 32 32"><rect x="3" y="8" width="18" height="16" rx="3"/><path d="M21 13l8-5v16l-8-5Z"/><path class="slash" d="M4 4l24 24"/></svg>
+      <span>Kamera</span><small></small>
+    </button>
+    <button id="share">
+      <svg viewBox="0 0 32 32"><rect x="3" y="4" width="26" height="19" rx="3"/><path d="M16 19V9m-5 5 5-5 5 5M16 23v5m-6 0h12"/></svg>
+      <span>Paylaş</span><small></small>
+    </button>
+    <button id="leave">
+      <svg viewBox="0 0 32 32"><path d="M3 21c-2-1-2-5 1-7 6-5 18-5 24 0 3 2 3 6 1 7l-6-2c-1 0-1-3-2-3-3-1-7-1-10 0-1 0-1 3-2 3Z" fill="currentColor"/></svg>
+      <span>Ayrıl</span><small>Toplantıdan çık</small>
+    </button>
+  </div>
+  <div id="confirmCall" role="dialog" aria-modal="true" aria-labelledby="question" hidden>
+    <h2 id="question"></h2>
+    <button id="confirmYes"></button><button id="confirmCancel">Vazgeç</button>
+  </div>
+</section>
+<section id="lockClock" hidden aria-label="Mac kilitli">
+  <svg viewBox="-160 -160 320 320" aria-hidden="true">
+    <defs>
+      <radialGradient id="dialInk" cx=".38" cy=".26" r=".75">
+        <stop stop-color="#1c2b36"/><stop offset="1" stop-color="#0a111b"/>
+      </radialGradient>
+      <linearGradient id="rim" x2=".3" y2="1">
+        <stop stop-color="#586976"/><stop offset=".56" stop-color="#1c2a36"/><stop offset="1" stop-color="#36404c"/>
+      </linearGradient>
+    </defs>
+    <circle r="155" fill="url(#dialInk)" stroke="url(#rim)" stroke-width="2"/>
+    <g id="indices" stroke-linecap="round"></g>
+    <g text-anchor="middle" fill="#e3ebee" font-size="24" font-weight="500">
+      <text y="-95">12</text><text x="105" y="8">3</text>
+      <text y="113">6</text><text x="-105" y="8">9</text>
+    </g>
+    <g stroke="#080d16" stroke-width="1.5" stroke-linejoin="round">
+      <path id="hourHand" fill="#96efdc" d="M-7 3L-5-71Q0-80 5-71L7 3Z"/>
+      <path id="minuteHand" fill="#f8f6ed" d="M-5 3L-3.5-117Q0-124 3.5-117L5 3Z"/>
+    </g>
+    <g id="secondHand" fill="#ff9664">
+      <path d="M-1.3 39L-.9-142H.9L1.3 39Z"/>
+      <circle cy="-126" r="4.4"/><circle r="7.5"/>
+      <circle r="3" fill="#121b25"/>
+    </g>
+  </svg>
+  <time id="digital"></time>
+  <div id="longDate"></div>
+</section>
+<aside role="status" aria-atomic="true" id="toast">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path id="toastIcon"/></svg>
+  <span id="toastText"></span>
+</aside></main><script src="/panel.js?v=17"></script></body></html>

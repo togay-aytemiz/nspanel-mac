@@ -1,0 +1,231 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { request } from 'node:http'
+import { createMasa } from '../server.mjs'
+
+const app = { type:'app', id:'com.microsoft.teams2' }
+const example = {
+  slots: [
+    { label:'Teams', icon:'teams', color:'#5048ff', actions:[{ type:'pause' }, app] },
+    { label:'Mola', icon:'timer', color:'#30eeee', actions:[{ type:'timer', seconds:60 }] },
+    ...Array(7).fill(null)
+  ],
+  wallpaper:'dusk', dim:50, clock:true, labels:true
+}
+
+// Entire fixture runs on loopback. Distinguish the test panel and editor by Host.
+async function fixture(t, options = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'masa-test-'))
+  const calls = []
+  let timestamp = 1900000000000
+  const server = createMasa({
+    directory, initialConfig:example, apps:[{ id:app.id, name:'Teams' }], now:()=>timestamp,
+    runMac:async action => {
+      calls.push(action)
+      if (action.type === 'pause') throw new Error('Otomasyon izni eksik.')
+      return 'Teams açıldı.'
+    },
+    lan:{ address:'127.0.0.1', netmask:'255.0.0.0' },
+    ...options
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    rmSync(directory, { recursive:true, force:true })
+  })
+  const port = server.address().port
+  let cookie
+  const call = host => (path, body, headers={}) => new Promise((resolve, reject) => {
+    const remote = host === '127.0.0.1'
+    const req = request({ host:'127.0.0.1', port, path, method:body ? 'POST':'GET', headers:{
+      host:host + ':' + port,
+      ...(body && { 'content-type':'application/json', origin:'http://' + host + ':' + port }),
+      ...(remote && cookie && { cookie }), ...headers, ...(headers.origin === null && { origin:'removed' })
+    } }, res => {
+      const fresh = res.headers['set-cookie']?.[0]
+      if (fresh) cookie = fresh.split(';')[0]
+      res.setEncoding('utf8')
+      let text = ''
+      res.on('data', chunk => text += chunk)
+      res.on('end', () => resolve({ status:res.statusCode, data:JSON.parse(text), fresh }))
+    })
+    if (headers.origin === null) req.removeHeader('origin')
+    req.on('error', reject)
+    req.end(body && JSON.stringify(body))
+  })
+  return { directory, calls, tick:ms => timestamp += ms, panel:call('127.0.0.1'), editor:call('localhost') }
+}
+
+test('Editör sınırı, Host/Origin ve istek türü', async t => {
+  const { editor, panel } = await fixture(t)
+  assert.deepEqual((await editor('/api/editor')).data.config, example)
+  for (const path of ['/api/editor','/api/status','/api/state']) assert.equal((await panel(path)).status, 401)
+  for (const path of ['/','/editor.js','/icons/../editor.js','/wall/%2e%2e/secrets.jpg','/server.mjs'])
+    assert.equal((await panel(path)).status, 404)
+  assert.equal((await editor('/api/status', null, { host:'other.local' })).status, 403)
+  assert.equal((await editor('/api/pin', {}, { origin:'https://other.local' })).status, 403)
+  assert.equal((await editor('/api/pin', {}, { 'content-type':'text/plain' })).status, 415)
+  assert.equal((await editor('/api/publish', { bad:'a'.repeat(1500000) })).status, 413)
+})
+
+test('Kod süreli ve tek kullanımlık, çevrimiçi bilgisi yalnız panelden, iptal anında', async t => {
+  const { panel, editor, tick, directory } = await fixture(t)
+  const expired = (await editor('/api/pin', {})).data
+  tick(180001)
+  assert.equal((await panel('/api/pair', expired)).status, 401)
+  const limited = (await editor('/api/pin', {})).data
+  for (let i=0; i<5; i++) assert.equal((await panel('/api/pair', { pin:'000000' })).status, i<4 ? 401 : 429)
+  assert.equal((await panel('/api/pair', limited)).status, 401)
+  const { pin } = (await editor('/api/pin', {})).data
+  assert.match(pin, /^\d{6}$/)
+  const { fresh, status } = await panel('/api/pair', { pin })
+  assert.equal(status, 200)
+  assert.match(fresh, /HttpOnly; SameSite=Strict/)
+  assert.equal(readFileSync(join(directory, 'panel.json'), 'utf8').includes(fresh.slice(5,69)), false)
+  assert.equal((await panel('/api/pair', { pin })).status, 401)
+  assert.equal((await panel('/api/editor')).status, 404)
+  assert.equal((await panel('/api/publish', { config:example })).status, 404)
+  assert.equal((await editor('/api/status')).data.online, true)
+  tick(16000)
+  await editor('/api/state')
+  assert.equal((await editor('/api/status')).data.online, false)
+  assert.equal((await panel('/api/state')).status, 200)
+  assert.equal((await editor('/api/status')).data.online, true)
+  await editor('/api/revoke', {})
+  assert.equal((await panel('/api/state')).status, 401)
+  assert.equal((await editor('/api/status')).data.paired, false)
+})
+
+test('Yayın sürümü, yalnız kayıtlı adımlar, duraklatma hatasında Teams açma, hız sınırı', async t => {
+  const { panel, editor, calls } = await fixture(t)
+  await panel('/api/pair', (await editor('/api/pin', {})).data)
+  const config = { ...example, wallpaper:'forest' }
+  const update = await editor('/api/publish', { config })
+  assert.equal(update.data.revision, 2)
+  const state = (await panel('/api/state?rev=1')).data
+  assert.equal(state.config.wallpaper, 'forest')
+  assert.equal(state.config.slots[0].actions, undefined)
+  assert.equal((await panel('/api/state?rev=2')).data.config, undefined)
+  assert.equal((await panel('/api/run', { slot:0, revision:1 })).status, 409)
+  assert.equal((await panel('/api/run', { slot:2, revision:2 })).status, 400)
+  assert.deepEqual(calls, [])
+  const run = await panel('/api/run', { slot:0, revision:2, actions:[{ type:'url', url:'https://example.org' }] })
+  assert.deepEqual(calls, example.slots[0].actions)
+  assert.deepEqual(run.data, { messages:['Teams açıldı.'], errors:['Otomasyon izni eksik.'] })
+  for (let i=0; i<11; i++) await panel('/api/run', { slot:0, revision:2 })
+  assert.equal((await panel('/api/run', { slot:0, revision:2 })).status, 429)
+})
+
+test('Oynatma kontrolü yayınlanır, eski düzen üzerine yazılamaz', async t => {
+  const { editor, calls } = await fixture(t)
+  const config = structuredClone(example)
+  config.slots[0].actions = [{ type:'toggle' }]
+  assert.equal((await editor('/api/publish', { revision:1, config })).status, 200)
+  assert.equal((await editor('/api/publish', { revision:1, config:example })).status, 409)
+  await editor('/api/run', { revision:2, slot:0 })
+  assert.deepEqual(calls, [{ type:'toggle' }])
+})
+
+test('Ortak geri sayım duraklatma, devam, bitiş, yeniden başlatma ve sıfırlama', async t => {
+  const { editor, panel, tick, calls } = await fixture(t, { dryRun:true })
+  await panel('/api/pair', (await editor('/api/pin', {})).data)
+  await editor('/api/run', { slot:0, revision:1 })
+  assert.deepEqual(calls, [])
+  await panel('/api/run', { slot:1, revision:1 })
+  const state = (await editor('/api/state')).data
+  assert.equal(state.timer.end - state.now, 60000)
+  tick(15000)
+  const pause = (await editor('/api/timer', { command:'pause' })).data.timer
+  assert.deepEqual(pause, { total:60000, remaining:45000, end:0 })
+  tick(600000)
+  assert.deepEqual((await panel('/api/state')).data.timer, pause)
+  const resume = (await panel('/api/timer', { command:'resume' })).data.timer
+  assert.equal(resume.end, state.now + 660000)
+  tick(46000)
+  assert.equal((await editor('/api/timer', { command:'pause' })).status, 409)
+  const restart = (await panel('/api/timer', { command:'restart' })).data.timer
+  assert.equal(restart.end, state.now + 721000)
+  await editor('/api/timer', { command:'reset' })
+  assert.equal((await panel('/api/state')).data.timer, null)
+})
+
+test('Tanımsız eylem, yüklenmemiş uygulama, geçersiz URL ve süre reddediliyor', async t => {
+  const { editor } = await fixture(t)
+  for (const action of [{ type:'shell' }, { type:'app', id:'fake' }, { type:'timer', seconds:86401 },
+    { type:'url', url:'file:///test' }, { type:'url', url:'https://a:b@example.org/' }]) {
+    const config = structuredClone(example)
+    config.slots[0].actions = [action]
+    assert.equal((await editor('/api/publish', { config })).status, 400)
+  }
+  assert.deepEqual((await editor('/api/editor')).data.config, example)
+})
+
+test('Panel WebView kaynak başlığını atladığında veya null yolladığında sayfa anahtarı doğrulanır', async t => {
+  const { editor, panel, calls } = await fixture(t)
+  const { pin } = (await editor('/api/pin', {})).data
+  const { key } = (await panel('/api/panel-key')).data
+  assert.equal((await panel('/api/pair',{pin},{origin:null})).status,403)
+  assert.equal((await panel('/api/pair',{pin},{origin:'null','x-masa-panel':'wrong'})).status,403)
+  assert.equal(typeof key,'string')
+  const proof = { 'x-masa-panel':key }
+  assert.equal((await panel('/api/pair',{pin},{...proof,origin:'https://another.invalid'})).status,403)
+  assert.equal((await editor('/api/pin',{},{...proof,origin:null})).status,403)
+  assert.equal((await panel('/api/run',{slot:0,revision:1},{...proof,origin:null})).status,401)
+  assert.equal((await panel('/api/pair',{pin},{...proof,origin:'null'})).status,200)
+  assert.equal((await panel('/api/run',{slot:0,revision:1},{...proof,origin:null})).status,200)
+  assert.deepEqual(calls, example.slots[0].actions)
+  assert.equal((await panel('/api/run',{slot:0,revision:1},{origin:'null'})).status,403)
+  assert.equal((await panel('/api/run',{slot:0,revision:1},{...proof,origin:'null','sec-fetch-site':'cross-site'})).status,403)
+  assert.equal((await panel('/api/run',{slot:1,revision:1},{...proof,origin:null})).status,200)
+  assert.equal((await panel('/api/timer',{command:'pause'},{...proof,origin:'null'})).status,200)
+})
+
+test('Wi-Fi sonradan gelince LAN adresi ve panel yetkisi yeniden değerlendirilir', async t=>{
+  let network
+  const {panel,editor}=await fixture(t,{lan:()=>network})
+  assert.equal((await editor('/api/status')).data.panelUrl,'')
+  network={address:'127.0.0.1',netmask:'255.0.0.0'}
+  assert.match((await editor('/api/status')).data.panelUrl,/^http:\/\/127\.0\.0\.1:\d+\/panel$/)
+  assert.equal((await panel('/api/state')).status,401)
+  network=undefined
+  assert.equal((await editor('/api/status')).data.panelUrl,'')
+})
+
+test('Toplantı verileri ve denetim eşleme gerektirir, izin istemi yalnızca Mac’te',async t=>{
+ let change=0
+ const live={state:()=>({teams:{trusted:true,badge:7},codex:{state:'busy'},calendar:{status:'ok'},spotify:{status:'idle'}}),
+ control:async()=>{change++;return {ok:true}},authorize:async()=>{change++}}
+ const {panel,editor}=await fixture(t,{live})
+ assert.equal((await panel('/api/meeting',{command:'mic'})).status,401)
+ assert.equal((await panel('/api/state')).status,401)
+ assert.equal(change,0)
+ await panel('/api/pair',(await editor('/api/pin',{})).data)
+ assert.equal((await panel('/api/authorize',{kind:'teams'})).status,404)
+ assert.equal((await panel('/api/state?rev=1')).data.live.teams.badge,7)
+ assert.equal((await panel('/api/meeting',{command:'mic'})).status,200)
+ assert.equal(change,1)
+ await editor('/api/revoke',{})
+ assert.equal((await panel('/api/meeting',{command:'mic'})).status,401)
+})
+
+test('Kitle yalnızca eşleşmiş panelin kayıtlı sabit eylemini çalıştırır',async t=>{
+  const {panel,editor,calls}=await fixture(t)
+  const {defaults}=await import('../defaults.mjs')
+  const config=structuredClone(example)
+  config.slots[2]=defaults([]).slots[2]
+  assert.equal(config.slots[2].icon,'away')
+  assert.equal(config.slots[2].label,'Kitle')
+  config.slots[2].actions[0].args=['ignored']
+  assert.equal((await editor('/api/publish',{config,revision:1})).status,200)
+  const press={slot:2,revision:2,actions:[{type:'toggle'}]}
+  assert.equal((await panel('/api/run',press)).status,401)
+  await panel('/api/pair',(await editor('/api/pin',{})).data)
+  assert.equal((await panel('/api/run',{...press,revision:1})).status,409)
+  assert.equal((await panel('/api/run',press)).status,200)
+  assert.deepEqual(calls,[{type:'away'}])
+})

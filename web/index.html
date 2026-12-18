@@ -1,0 +1,20 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Masa · Bağlantı</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10121b;color:#fafbff;font:16px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}main{display:flex;align-items:center;justify-content:center;min-height:100vh;gap:6vw;padding:5vw;flex-wrap:wrap}iframe{background:black;width:min(480px,85vw);aspect-ratio:1;border:12px solid #07070c;border-radius:32px;box-shadow:0 22px 65px #03030899;box-sizing:content-box}section{max-width:390px}h1{font-size:36px;letter-spacing:-1.5px;margin:0 0 14px}p{color:#b9bdcf}b{color:#fbc898}small{display:block;color:#acb4cb}code{font-size:clamp(14px,2vw,19px);color:white;display:block;padding:8px 0;user-select:all}strong{display:block;font-size:46px;letter-spacing:8px;font-weight:600;font-variant-numeric:tabular-nums}button{font:inherit;padding:10px 15px;border:0;border-radius:12px;background:#fee3b4;color:#291d17;font-weight:600;cursor:pointer;margin:12px 0}#revoke{background:#282d3d;color:white}a{color:white}
+
+#links{margin:18px 0;border-block:1px solid #353848;padding:6px 0}
+#links div{min-height:37px;display:flex;align-items:center;justify-content:space-between;font-size:15px}
+#links span{color:#bac5df;font-size:14px}
+#links button{background:#2a3047;color:#ffdea7;padding:4px 12px;font-size:14px;margin:3px 0}
+#links [hidden]{display:none}
+#links .ok{color:#8ae5c9}
+#tip{font-size:14px}
+#status{font-size:15px}
+main{padding:4vh 4vw}
+@media(max-width:720px){main{padding:24px;justify-content:center}section{width:100%}}
+</style><main><iframe title="Canlı tuşlar" src="/panel"></iframe><section><b id="status">Masa</b><h1>NSPanel Pro</h1><p id="intro">eWeLink’te panelini seç. Webpages bölümüne bu adresi ekle ve Sonoff’ta aç.</p><code id="address"></code><strong id="pin"></strong><small id="info"></small><button id="new">Yeni kod al</button> <button id="revoke" hidden>Eşlemeyi kaldır</button><div id="links">
+<div>Teams<span id="teamsStatus"></span><button hidden data-kind="teams">Erişimi aç</button></div>
+<div>Codex<span id="codexStatus"></span></div>
+<div>Spotify<span id="spotifyStatus"></span><button hidden data-kind="spotify">Otomasyon izni</button></div>
+<div>Outlook<span id="calendarStatus"></span></div>
+</div><p id="tip">Toplantı saatleri için Outlook’ta Takvim simgesine sağ tıklayıp yeni pencerede aç. Haftalık görünümde bu haftayı seç. Pencereyi küçültebilirsin.</p><p id="notice" role="status"></p><a href="/panel" target="_blank">Paneli ayrı aç ↗</a></section></main><script src="/editor.js?v=4"></script></html>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>CFBundleIdentifier</key><string>local.masa.paneli</string>
+<key>CFBundleDisplayName</key><string>Masa Paneli</string>
+<key>CFBundleName</key><string>Masa Paneli</string>
+<key>CFBundleExecutable</key><string>MasaPaneli</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.4</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Sıradaki toplantının saatini ve kalan süreyi panelinde göstermek için takvimler okunur. Etkinlikler değiştirilmez.</string>
+<key>NSCalendarsUsageDescription</key><string>Sıradaki toplantının saatini panelinde göstermek için.</string>
+<key>NSAppleEventsUsageDescription</key><string>Spotify’da çalan parçanın kapağını ve süresini panelde göstermek, medya tuşlarını kullanmak için.</string>
+<key>NSAccessibilityUsageDescription</key><string>Teams bildirim sayısını ve toplantı düğmelerini panelden kullanabilmen için.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Eşlediğin NSPanel Pro ile yerel ağ üzerinden bağlantı kurmak için.</string>
+</dict></plist>

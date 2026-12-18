@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import cp from 'node:child_process';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { listApps, runMac } from '../mac.mjs';
+
+const teams = { id: 'com.microsoft.teams2', name: 'Microsoft Teams', path: '/Applications/Microsoft Teams.app' };
+const players = [{ id: 'com.spotify.client' }, { id: 'com.apple.Music' }];
+
+function simulate(t, inventory, results = []) {
+  const calls = [];
+  t.mock.method(cp, 'execFileSync', () => JSON.stringify(inventory));
+  t.mock.method(cp, 'execFile', (path, args, opts, done) => {
+    calls.push([path, ...args]);
+    const result = results.shift();
+    if (result instanceof Error) done(result);
+    else done(null, result ?? '');
+  });
+  return calls;
+}
+
+test('app selection uses the installed path only, without exposing paths in listApps', async t => {
+  const calls = simulate(t, [teams, {...teams, path: '/other.app'}]);
+  assert.deepEqual(listApps(), [{id: teams.id, name: teams.name}]);
+  assert.match(await runMac({type:'app', id:teams.id, path:'/other.app'}), /Teams/);
+  for (const id of ['--args', '../Something.app', 'com.microsoft.teams2; exit', 'toString']) {
+    await assert.rejects(runMac({type:'app', id}), /bulunamadı/);
+  }
+  assert.deepEqual(calls, [['/usr/bin/open', '-a', teams.path]]);
+});
+
+test('only absolute HTTP(S) links without credentials can open in the browser', async t => {
+  const calls = simulate(t, []);
+  for (const url of ['file:///etc/hosts', 'javascript:alert(1)', 'https://', '--args', 'https://a:b@example.org', null, ['https://example.org']]) {
+    await assert.rejects(runMac({type:'url', url}), /HTTP/);
+  }
+  await assert.rejects(runMac({type:'shell'}), /desteklenmiyor/);
+  await runMac({type:'url', url:'https://example.org/a b?x=1&y=2'});
+  assert.deepEqual(calls, [['/usr/bin/open', '-u', 'https://example.org/a%20b?x=1&y=2']]);
+});
+
+test('pause and toggle each send one distinct Now Playing command before any app fallback', async t => {
+  const calls = simulate(t, players, ['queued\n', 'queued\n']);
+  assert.match(await runMac({type:'pause'}), /Duraklatma komutu/);
+  assert.match(await runMac({type:'toggle'}), /Oynat\/duraklat komutu/);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].at(-1), /\$\.MRMediaRemoteSendCommand\(1, \$\.NSDictionary\.dictionary\)/);
+  assert.match(calls[1].at(-1), /\$\.MRMediaRemoteSendCommand\(2, \$\.NSDictionary\.dictionary\)/);
+});
+
+test('toggle never retries on ambiguous delivery', async t => {
+  const calls = simulate(t, players, [new Error('timeout')]);
+  await assert.rejects(runMac({type:'toggle'}), /medya tuşu/);
+  assert.equal(calls.length, 1);
+});
+
+test('pause reports unavailable system control and avoids absent players', async t => {
+  const calls = simulate(t, [], ['unavailable']);
+  await assert.rejects(runMac({type:'pause'}), /Sistem medyasına ulaşılamadı/);
+  assert.equal(calls.length, 1);
+});
+
+test('each player must be running and playing before pausing', async t => {
+  const calls = simulate(t, players, [new Error('no MediaRemote'), 'paused\n', 'idle\n']);
+  assert.equal(await runMac({type:'pause'}), 'Spotify duraklatıldı.');
+  assert.equal(calls.length, 3);
+  calls.slice(1).forEach(([path, arg, script], i) => {
+    assert.equal(path, '/usr/bin/osascript');
+    assert.equal(arg, '-e');
+    assert.ok(script.includes('if application id "' + players[i].id + '" is running then'));
+    assert.match(script, /is running then\s+tell application id ".+"\s+if player state is playing then\s+pause\s/);
+    assert.doesNotMatch(script, /playpause|activate|launch/i);
+  });
+});
+
+test('permission failure reports the player and still tries the other one', async t => {
+  const calls = simulate(t, players, ['unavailable', new Error('AppleEvent -1743'), 'paused']);
+  await assert.rejects(runMac({type:'pause'}), /Spotify.*Otomasyon/);
+  assert.equal(calls.length, 3);
+});
+
+test('opening failures surface without leaking command lines', async t => {
+  simulate(t, [teams], [new Error('private details'), new Error('private details')]);
+  await assert.rejects(runMac({type:'app', id:teams.id}), {message:'Microsoft Teams açılamadı.'});
+  await assert.rejects(runMac({type:'url', url:'http://example.org'}), {message:'Web sayfası açılamadı.'});
+});
+
+test('Wispr opens the fixed app, starts only Notetaker and ignores double taps',async t=>{
+  const calls=simulate(t,[],['','sent\n'])
+  assert.match(await runMac({type:'wispr',id:'ignore'}),/komutu gönderildi/)
+  assert.match(await runMac({type:'wispr'}),/zaten/)
+  assert.equal(calls.length,2)
+  assert.deepEqual(calls[0],['/usr/bin/open','-b','com.electron.wispr-flow'])
+  assert.match(calls[1][0],/\/Wispr$/)
+  assert.equal(calls[1][1],'--start')
+})
+
+test('Away skips all player commands when the Mac has no active output',async t=>{
+  const calls=simulate(t,players,['idle','locked',''])
+  assert.equal(await runMac({type:'away'}),'Mac kilitlendi.')
+  assert.deepEqual(calls.map(([path,arg])=>[path.split('/').pop(),arg]),[
+    ['Away','--audio'],['Away','--lock'],['pmset','displaysleepnow']
+  ])
+})
+
+// Run the actual JXA loop with the string counts returned by the macOS bridge.
+// Constructing Application by bundle ID can start an otherwise closed player.
+test('Away skips closed players, addresses open PIDs and only pauses playing media',async t=>{
+  const calls=simulate(t,players,['active','queued','ok','locked',''])
+  assert.equal(await runMac({type:'away'}),'Mac kilitlendi.')
+  const script=calls.find(call=>call.at(-1).includes('NSRunningApplication'))?.at(-1)
+  assert.ok(script)
+  const opened=[], paused=[]
+  const pids=new Map()
+  const context={
+    ObjC:{import(){}},
+    $:{NSRunningApplication:{runningApplicationsWithBundleIdentifier(id){
+      return {count:pids.has(id)?'1':'0',objectAtIndex:()=>({processIdentifier:pids.get(id)})}
+    }}},
+    Application(pid){
+      opened.push(pid)
+      return {running:()=>true,playerState:()=>pid===42?'playing':'paused',pause:()=>paused.push(pid)}
+    }
+  }
+  runInNewContext(script,context)
+  assert.deepEqual(opened,[])
+  pids.set('com.spotify.client',42)
+  pids.set('com.apple.Music',43)
+  runInNewContext(script,{...context})
+  assert.deepEqual(opened,[42,43])
+  assert.deepEqual(paused,[42])
+})
+
+test('Away pauses media without toggling, locks, then sleeps only the display',async t=>{
+  const calls=simulate(t,[],['active','queued','ok','locked',''])
+  assert.equal(await runMac({type:'away',args:['ignored']}),'Mac kilitlendi.')
+  assert.equal(calls.shift()[1],'--audio')
+  assert.match(calls[0].at(-1),/MRMediaRemoteSendCommand\(1,/)
+  assert.match(calls[1].at(-1),/playerState\(\) === "playing"\) player.pause\(\)/)
+  assert.doesNotMatch(calls[1].at(-1),/toggle|playpause|\.play\(/i)
+  assert.equal(calls.length,4)
+  assert.match(calls[2][0],/\/Away$/)
+  assert.deepEqual(calls[2].slice(1),['--lock'])
+  assert.deepEqual(calls.at(-1),['/usr/bin/pmset','displaysleepnow'])
+})
+
+test('Away still locks and sleeps the display if media cannot be reached',async t=>{
+  const calls=simulate(t,[],['active',new Error('timeout'),new Error('denied'),'locked',''])
+  await assert.rejects(runMac({type:'away'}),/Mac kilitlendi.*medya/)
+  assert.deepEqual(calls.at(-1),['/usr/bin/pmset','displaysleepnow'])
+})
+
+test('Away never darkens an unconfirmed lock and reports permissions separately',async t=>{
+  const calls=simulate(t,[],['idle','unverified','idle','permission','idle',new Error('private')])
+  for (const re of [/kilidi doğrulanamadı/,/Erişilebilirlik/,/kilidi doğrulanamadı/]) {
+    await assert.rejects(runMac({type:'away'}),re)
+  }
+  assert.equal(calls.length,6)
+  assert.ok(calls.every(([path])=>path!=='/usr/bin/pmset'))
+})
+
+test('Away distinguishes display failure from lock failure',async t=>{
+  simulate(t,[],['idle','locked',new Error('failed')])
+  await assert.rejects(runMac({type:'away'}),/Mac kilitlendi. Ekran karartılamadı/)
+})
+
+test('Away skips media on unknown output state and still locks and sleeps',async t=>{
+  const calls=simulate(t,[],[new Error('timeout'),'locked',''])
+  await assert.rejects(runMac({type:'away'}),/Mac kilitlendi.*medya/)
+  assert.deepEqual(calls.map(c=>c[1]),['--audio','--lock','displaysleepnow'])
+})
