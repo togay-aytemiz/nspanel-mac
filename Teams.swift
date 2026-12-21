@@ -150,16 +150,35 @@ struct Meeting {
     }
 }
 
+// Teams mirrors its toolbar in a floating call monitor when it loses focus.
+// Identify the monitor by its UI element ID, never by the meeting title.
+func monitorMarker(_ id: String) -> Bool {
+    id == "call-monitor-title-id" || id == "call-monitor-titlebar-recording-indicator-anchor-id"
+}
+
+func selectMeeting(_ matches: [(meeting: Meeting, monitor: Bool)]) -> Meeting? {
+    if matches.count == 1 { return matches[0].meeting }
+    guard matches.count == 2, let primary = matches.first(where: { !$0.monitor })?.meeting,
+          let monitor = matches.first(where: { $0.monitor })?.meeting,
+          primary.controls == commands, monitor.controls == commands else { return nil }
+    for kind in [Control.mic, .camera, .share, .leave] {
+        guard let state = primary.buttons[kind]?.state, monitor.buttons[kind]?.state == state else { return nil }
+    }
+    return primary
+}
+
 func currentMeeting() -> Meeting? {
     let instances = NSRunningApplication.runningApplications(withBundleIdentifier: teamsID)
     guard instances.count == 1 else { return nil }
     let root = AXUIElementCreateApplication(instances[0].processIdentifier)
     guard let windows: [AXUIElement] = attribute(root, "AXWindows"), windows.count <= 10 else { return nil }
     let deadline = ProcessInfo.processInfo.systemUptime + 0.95
-    var found: Meeting?
+    var found = [(meeting: Meeting, monitor: Bool)]()
     let skip = Set(["AXStaticText", "AXTextArea", "AXTextField", "AXImage", "AXLink", "AXHeading",
                     "AXOutline", "AXTable", "AXList", "AXRow", "AXMenu", "AXScrollBar", "AXSlider"])
     for window in windows {
+        let dialog = attribute(window, "AXSubrole") as String? == "AXSystemDialog"
+        var monitor = false
         var queue = [(window, 0)]
         var index = 0
         var candidates = [Button]()
@@ -168,6 +187,10 @@ func currentMeeting() -> Meeting? {
             let (node, depth) = queue[index]
             index += 1
             guard let role: String = attribute(node, "AXRole"), !skip.contains(role) else { continue }
+            if dialog && !monitor && role == "AXGroup" {
+                let id: String = attribute(node, "AXDOMIdentifier") ?? attribute(node, "AXIdentifier") ?? ""
+                monitor = monitorMarker(id)
+            }
             if let button = readButton(node, role: role) {
                 candidates.append(button)
                 if button.kind == .preview { break }
@@ -180,11 +203,11 @@ func currentMeeting() -> Meeting? {
             }
         }
         if let meeting = Meeting(candidates) {
-            if found != nil { return nil } // Multiple calls cannot be targeted safely.
-            found = meeting
+            found.append((meeting, monitor))
+            if found.count > 2 { return nil }
         }
     }
-    return found
+    return selectMeeting(found)
 }
 
 func respond(_ data: [String: Any]) {

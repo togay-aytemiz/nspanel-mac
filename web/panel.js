@@ -184,7 +184,7 @@ function timerTiles(now,str='',fraction=0){
  }
 }
 
-let sheetMode='',priorFocus=null,nearby=[],canReturn=false,noticeUntil=0
+let sheetMode='',priorFocus=null,nearby=[],canReturn=false
 let noteVisible=false,phoneSession=false
 function openSheet(mode,title,icon){
  if(macLocked||!online||!$('pair').hidden)return
@@ -202,6 +202,7 @@ function openSheet(mode,title,icon){
 function closeSheet(){
  if(!sheetMode)return
  $('sheet').hidden=true;sheetMode=''
+ updateWave()
  if(priorFocus&&panel.contains(priorFocus)&&!macLocked)priorFocus.focus()
  priorFocus=null
 }
@@ -265,19 +266,45 @@ async function panelAction(path,body,progress){
  }catch(e){toast(e.message,3500,'error');await sync(true)}
  finally{running=false}
 }
-for(let i=0;i<66;i++){
- const bar=document.createElement('i')
- bar.style.height=(12+Math.abs(Math.sin(i*.25)*Math.sin(i*1.63))*78)+'%'
- bar.style.animationDelay=(-i*.17)+'s'
- $('wave').appendChild(bar)
+// The panel WebView may lack motion media queries. Move only the visible
+// recording indicator, without relying on CSS animation or audio samples.
+function waveBars(id,count){
+ const bars=[]
+ for(let i=0;i<count;i++){
+  const bar=document.createElement('i')
+  bar.style.height=(id==='callWave'?[42,78,100,65,48][i]:16+Math.abs(Math.sin(i*.34)*Math.sin(i*1.63))*78)+'%'
+  $(id).appendChild(bar)
+  bars.push(bar)
+ }
+ return bars
 }
-function noteSheet(){openSheet('recording','Toplantı notu','wispr')}
+const noteBars=waveBars('wave',44),callBars=waveBars('callWave',5)
+const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)')
+let movingBars=null,waveTimer
+function moveWave(){
+ const phase=Date.now()/175
+ movingBars.forEach((bar,i)=>{
+  bar.style.transform='scaleY('+(0.66+0.34*Math.sin(phase+i*1.3))+')'
+ })
+}
+function updateWave(){
+ const active=!macLocked&&!document.hidden&&online&&$('callWispr').dataset.mode==='notetaker'
+ const bars=active&&!(reduceMotion&&reduceMotion.matches)&&
+  (sheetMode==='recording'?noteBars:!$('meeting').hidden&&!confirming?callBars:null)
+ if(bars===movingBars)return
+ clearInterval(waveTimer)
+ if(movingBars)movingBars.forEach(bar=>{bar.style.transform=''})
+ movingBars=bars
+ if(bars){moveWave();waveTimer=setInterval(moveWave,90)}
+}
+document.addEventListener('visibilitychange',updateWave)
+function noteSheet(){openSheet('recording','Toplantı notu','wispr');updateWave()}
 function phoneTick(mode,duration){
  const recording=mode==='notetaker'||mode==='paused',paused=mode==='paused'
  if(recording){
   phoneSession=canReturn
-  if(!noteVisible&&(!callId||noticeUntil>Date.now())&&(!sheetMode||sheetMode==='afterNote'))noteSheet()
-  noticeUntil=0
+  if(!noteVisible&&!callId&&(!sheetMode||sheetMode==='afterNote'))noteSheet()
+  if(!noteVisible&&callId&&$('toast').dataset.kind==='info')dismissToast()
   $('recordTime').textContent=duration
   $('sheet').classList.toggle('paused',paused)
   $('holdNote').hidden=live.wispr.canPause===false
@@ -346,11 +373,12 @@ function showTimer(visible){
 }
 function tick(){
  const now=new Date(Date.now()+offset)
- if(macLocked){clockTick(now);return}
+ if(macLocked){updateWave();clockTick(now);return}
  $('clock').textContent=two(now.getHours())+':'+two(now.getMinutes())
  $('date').textContent=now.toLocaleDateString('tr-TR',{day:'numeric',month:'short',weekday:'short'})
  upcoming(now.getTime())
  liveTick(now.getTime())
+ updateWave()
  if(!timer){timerTiles(now.getTime());if(!$('timer').hidden)showTimer(false);return}
  const s=Math.max(0,Math.ceil((timer.end?timer.end-now.getTime():timer.remaining)/1000))
  const str=(s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)
@@ -426,7 +454,6 @@ async function run(slot,fromCall=false,minutes){
   if(wispr){
    if(noteVisible){noteSheet();return}
    if(live&&live.wispr&&live.wispr.status==='dictation'){toast('Önce dikteyi bitir.');return}
-   noticeUntil=Date.now()+15000
    toast('Notetaker başlatılıyor…',10000)
   }
   const r=await api('run',{slot,revision,minutes})

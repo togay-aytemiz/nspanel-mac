@@ -120,6 +120,33 @@ try{
   info.wispr.status='dictation';await sync()
   const n=posts.length;await tap(wispr);await p.waitForTimeout(100);assert.equal(posts.length,n)
   info.wispr.status='notetaker';await sync();await show('#recording')
+  // A recording already in progress must yield to the Teams remote.
+  const meeting={active:true,session:'test-call',muted:true,camera:false,sharing:false,
+   controls:['mic','camera','share','leave']}
+  info.teams=meeting;await sync();await show('#meeting')
+  assert.ok(await p.locator('#sheet').isHidden())
+  assert.equal(await p.locator('.call-grid button:enabled').count(),4)
+  // Starting Wispr from Teams must leave the remote usable.
+  info.wispr.status='idle';await sync()
+  await p.waitForTimeout(700)
+  await tap('#callWispr')
+  await show('#callWispr[data-mode=notetaker]')
+  assert.ok(await p.locator('#sheet').isHidden(),'Wispr must not cover Teams')
+  const topmost=()=>p.locator('.call-grid button').evaluateAll(buttons=>buttons.every(b=>{
+   const box=b.getBoundingClientRect()
+   return b.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+  }))
+  assert.ok(await topmost())
+  await tap('#leave');await show('#confirmCall')
+  await tap('#confirmCancel')
+  await tap('#callWispr');await show('#recording')
+  await tap('#closeSheet');await sync()
+  assert.ok(await topmost())
+  await tap('#toKeys');await show('#backCall')
+  await tap('#backCall');await show('#meeting')
+  assert.ok(await topmost())
+  assert.ok(!posts.includes('/api/meeting'))
+  info.teams={active:false};await sync();await show('#deck')
   info.locked=true;await sync();await show('#lockClock')
   assert.equal(await p.locator('button:visible').count(),0)
   info.locked=false;info.wispr.status='idle';await sync()
@@ -129,6 +156,31 @@ try{
    const ok=await p.evaluate(()=>Array.from(document.querySelectorAll('#deck header,#keys button,#joinText')).every(x=>x.scrollWidth<=x.clientWidth+1))
    assert.ok(ok,'overflow at '+size)
   }
+  // Simulate a WebView that cannot evaluate prefers-reduced-motion.
+  await p.emulateMedia({reducedMotion:'no-preference'})
+  await p.route('**/panel.css*',async route=>{
+   const response=await route.fetch()
+   await route.fulfill({response,body:(await response.text()).replaceAll('prefers-reduced-motion','unknown-motion')})
+  })
+  info.wispr={status:'notetaker',elapsedMs:120000}
+  await p.goto(origin+'/panel')
+  await show('#recording')
+  const bars=selector=>p.locator(selector+' i').evaluateAll(list=>list.map(i=>i.getBoundingClientRect().height))
+  const wave=await bars('#wave')
+  await p.waitForTimeout(320)
+  assert.notDeepEqual(await bars('#wave'),wave,'note wave should move on legacy WebViews')
+  info.wispr.status='paused';await sync()
+  const flat=await bars('#wave')
+  await p.waitForTimeout(250)
+  assert.deepEqual(await bars('#wave'),flat)
+
+  info.wispr.status='notetaker';info.teams=meeting;await sync();await show('#callWave')
+  const mini=await bars('#callWave')
+  await p.waitForTimeout(320)
+  assert.notDeepEqual(await bars('#callWave'),mini)
+  assert.ok(await topmost())
+  info.locked=true;await sync();await show('#lockClock')
+  assert.ok(await p.locator('#callWave').isHidden())
   assert.deepEqual(errs,[])
   console.log('Dokunmatik panel akışları geçti.')
 }finally{await browser.close();server.close();rmSync(directory,{recursive:true,force:true})}

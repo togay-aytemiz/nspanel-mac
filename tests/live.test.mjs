@@ -199,3 +199,29 @@ test('Kilitliyken eylem okunmaz. Açıldıktan sonra güncel Outlook seçimi den
   assert.deepEqual((await live.forAction('calendar')).calendar.meetings,[])
   assert.equal(reads,1)
 })
+
+test('Teams yardımcısı servis dizininden okunur, Outlook katılım işleviyle karışmaz',async t=>{
+  const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join}=await import('node:path')
+  const bundle=mkdtempSync(join(tmpdir(),'Masa Paneli-'))
+  t.after(()=>rmSync(bundle,{recursive:true,force:true}))
+  const helpers=join(bundle,'app')
+  mkdirSync(helpers,{recursive:true})
+  writeFileSync(join(helpers,'Teams'),`#!/bin/sh
+if [ "$#" -eq 0 ]; then
+  echo '{"trusted":true,"active":true,"controls":["mic","camera","share","leave"]}'
+elif [ "$1" = mic ]; then
+  echo '{"ok":true}'
+fi
+`,{mode:0o700})
+  const live=createLive({bundle,helpers,readMusic:async()=>({}),readCode:async()=>({})})
+  live.state()
+  await live.settled()
+  const {teams}=live.state()
+  assert.equal(teams.trusted,true)
+  assert.equal(teams.active,true)
+  assert.deepEqual(teams.controls,['mic','camera','share','leave'])
+  assert.deepEqual(await live.control({session:teams.session,command:'mic'}),{ok:true})
+  await live.settled()
+})

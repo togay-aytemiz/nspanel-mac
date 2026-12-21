@@ -77,11 +77,10 @@ function meetingTiming(now){
     if(started<=now && now-started<12*3600000)return {started,capturing:!!row.capturing}
   }finally{db.close()}
 }
-export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now,readMusic=readSpotify,readCode=codexStatus,readMeeting=meetingTiming}={}){
+export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath(new URL('./',import.meta.url)),runner,clock=Date.now,readMusic=readSpotify,readCode=codexStatus,readMeeting=meetingTiming}={}){
   const native=runner||async function(name,args=[]){
     if(!bundle)throw Error('Masa Paneli kurulu değil.')
-    const file=name==='Host'?'MacOS/MasaPaneli':'Helpers/'+name
-    const path=['Outlook','Wispr','Away'].includes(name)?fileURLToPath(new URL('./'+name,import.meta.url)):join(bundle,'Contents',file)
+    const path=name==='Host'?join(bundle,'Contents','MacOS','MasaPaneli'):join(helpers,name)
     const {stdout}=await execute(path,args,{timeout:args[0]==='--controls'?1800:['Wispr','Away'].includes(name)?950:args.includes('--request')?90000:4500})
     return JSON.parse(stdout)
   }
@@ -199,7 +198,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
     if(source!==snapshot||snapshot.locked!==false)return {locked:true}
     return {locked:false,teams:snapshot.teams,wispr:wispr||snapshot.wispr,calendar:calendar||calendarState(snapshot.calendar,clock())}
   }
-  async function join(id){
+  async function joinMeeting(id){
     if(typeof id!=='string'||!/^[0-9a-f]{32}$/.test(id))return 'none'
     await checkLock()
     if(snapshot.locked!==false)return 'locked'
@@ -239,5 +238,5 @@ export function createLive({bundle=process.env.MASA_NATIVE,runner,clock=Date.now
       refresh()
     }
   }
-  return {state,panelState,forAction,join,control,authorize,settled:()=>Promise.all(Object.values(pending))}
+  return {state,panelState,forAction,join:joinMeeting,control,authorize,settled:()=>Promise.all(Object.values(pending))}
 }

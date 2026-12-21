@@ -25,6 +25,10 @@ if [[ ! -f "$plist" || "${1:-}" == "--update" ]] || ! loaded; then
   [[ -x "$node_bin" ]] || { echo "Node.js 24 gerekli."; exit 1; }
   ./build-native.sh
   mkdir -p "$runtime/app" "$HOME/Library/Logs" "${plist:h}"
+  if [[ ! -x "$runtime/app/Teams" || Teams.swift -nt "$runtime/app/Teams" ]]; then
+    /usr/bin/swiftc -O Teams.swift -o "$runtime/app/Teams.new"
+    mv -f "$runtime/app/Teams.new" "$runtime/app/Teams"
+  fi
   if [[ ! -x "$runtime/app/Outlook" || Outlook.swift -nt "$runtime/app/Outlook" ]]; then
     /usr/bin/swiftc -O Outlook.swift -o "$runtime/app/Outlook.new"
     mv -f "$runtime/app/Outlook.new" "$runtime/app/Outlook"

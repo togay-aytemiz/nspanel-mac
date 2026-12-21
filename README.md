@@ -22,6 +22,7 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 <p>
   <img src="docs/odak.png" width="248" alt="Odak süresi seçimi">
+  <img src="docs/teams.png" width="248" alt="Teams kumandası ve Wispr kayıt süresi">
   <img src="docs/toplanti-notu.png" width="248" alt="Wispr Notetaker kumandası">
   <img src="docs/toplantilar.png" width="248" alt="Çakışan iki Teams toplantısı">
 </p>
@@ -30,7 +31,7 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 **Odak müziği.** Mac’teki bağlantı sayfasının Odak müziği bölümüne isteğe bağlı bir Spotify çalma listesi bağlantısı kaydedebilirsiniz. Liste yalnızca Spotify zaten açıksa denenir. Alanı boş bırakırsanız müzik başlatılmaz. Sistem bildirim ayarları değişmez.
 
-**Toplantı notu.** Wispr tuşu etkin medyayı duraklatmayı dener, çalışan odak sayacını beklemeye alır ve Notetaker’ı başlatır. Dikte ve not alma ayrı izlenir. Notetaker etkinleşince denetimler açılır. **Notu bitir** yalnızca Wispr’ın toplantı kaydına ait bitirme düğmesi veya menü komutu doğrulandığında çalışır. Düğme bulunamazsa Mac’te etkin toplantı notunu açıp tekrar deneyin. **Duraklat** yalnızca bu komutu sunan sürümlerde görünür. Çarpı yalnızca denetimleri kapatır. Wispr’a tekrar dokunarak geri dönebilirsiniz. Hareketli çizgiler kayıt durumunu temsil eder, ses ölçümü yapmaz. Kayıt bitince **Kaldığım yere dön** ile panelin duraklattığı odak sayacını ve doğrulanabilen müziği sürdürebilirsiniz. Sadece aynı açık Spotify veya Apple Music oturumunda aynı parça ve konum doğrulanırsa müzik devam eder. Tarayıcı videosu kendiliğinden başlamaz.
+**Toplantı notu.** Wispr tuşu etkin medyayı duraklatmayı dener, çalışan odak sayacını beklemeye alır ve Notetaker’ı başlatır. Dikte ve not alma ayrı izlenir. Teams toplantısı sırasında kumanda açık kalır. Turuncu düğmede Wispr kayıt süresi görünür. Notu bitirmek için bu düğmeye dokunun. Teams görüşmesi yoksa not denetimleri kendiliğinden açılır. **Notu bitir** yalnızca Wispr’ın toplantı kaydına ait bitirme düğmesi veya menü komutu doğrulandığında çalışır. Düğme bulunamazsa Mac’te etkin toplantı notunu açıp tekrar deneyin. **Duraklat** yalnızca bu komutu sunan sürümlerde görünür. Çarpı yalnızca denetimleri kapatır. Wispr’a tekrar dokunarak geri dönebilirsiniz. Hareketli çizgiler kayıt durumunu temsil eder, ses ölçümü yapmaz. Kayıt bitince **Kaldığım yere dön** ile panelin duraklattığı odak sayacını ve doğrulanabilen müziği sürdürebilirsiniz. Sadece aynı açık Spotify veya Apple Music oturumunda aynı parça ve konum doğrulanırsa müzik devam eder. Tarayıcı videosu kendiliğinden başlamaz.
 
 **Yaklaşan toplantı.** Outlook’un Teams olarak tanımladığı etkinlikler başlangıçtan 5 dakika önce ve 5 dakika sonrasına kadar üst satırda görünür. Çakışma varsa listeden seçim yapın. **Katıl** doğrulanmış ön katılım bağlantısını açar. **Aç** ilgili Outlook etkinliğinde katılım seçeneğini arar. Erişilemiyorsa Outlook kartından veya Teams’ten devam edin. Toplantıya son katılım onayı Mac’te verilir.
 
