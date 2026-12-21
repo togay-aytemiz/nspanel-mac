@@ -141,7 +141,7 @@ test('Kilit durumu okunamazsa null döner, eski medya sonucu yeni oturuma taşı
  assert.deepEqual((await live.panelState()).spotify,{status:'idle'})
 })
 
-test('Takvim yalnız ±5 dk içindeki başlık ve kimlikleri taşır, bağlantılar iletilmez',async()=>{
+test('Bitiş saati yoksa takvim yalnız ±5 dk içindeki başlık ve kimlikleri taşır, bağlantılar iletilmez',async()=>{
   let now=1700000000000
   const id='abc01234'.repeat(4)
   const input={id,title:'Ekip https://example.org/page',start:now-300000,canJoin:true,url:'private'}
@@ -255,4 +255,57 @@ test('Teams pencere değişiminde tek kopma kumandayı kapatmaz, eski komutlar �
   available=false
   assert.equal((await poll(5000)).active,false)
   assert.equal(actions,0)
+})
+
+test('Outlook takvimi yoksa iki okumadan sonra bir kere hazırlar ve sürmekte olan toplantıyı verir',async()=>{
+  let now=1800000000000
+  const start=now-12*60000, end=now+8*60000
+  const calls=[]
+  const live=createLive({clock:()=>now,readMusic:async()=>({}),readCode:async()=>({}),
+    runner:async(name,args)=>{
+      if(name==='Away')return {locked:false}
+      if(name==='Teams')return {trusted:true,active:false}
+      if(name!=='Outlook')return {}
+      calls.push(args)
+      if(args[0]!=='--prepare')return {status:'noWindow',canPrepare:true,meetings:[]}
+      return {status:'ok',meetings:[{id:'a'.repeat(32),start,end,title:'Planlama',canJoin:true}]}
+    }})
+  async function poll(){await live.panelState();await live.settled();return live.state().calendar}
+  assert.equal((await poll()).status,'noWindow')
+  now+=7000
+  const result=await poll()
+  assert.equal(result.status,'ok')
+  assert.equal(result.meetings[0].end,end)
+  now=end
+  assert.equal(live.state().calendar.meetings.length,0)
+  await live.settled()
+  assert.deepEqual(calls,[[],[],['--prepare'],[]])
+})
+
+test('Takvim hazırlığı kilit, görüşme, uygun olmayan görünüm ve yeniden deneme aralığını gözetir',async()=>{
+  let now=1800000000000,attempts=0,locked=true,active=false,canPrepare=true,status='noWindow'
+  const live=createLive({clock:()=>now,readMusic:async()=>({}),readCode:async()=>({}),
+    runner:async(name,args)=>{
+      if(name==='Away')return {locked}
+      if(name==='Teams')return {trusted:true,active}
+      if(name!=='Outlook')return {}
+      if(args[0]==='--prepare')attempts++
+      return {status,canPrepare,meetings:[]}
+    }})
+  async function poll(){now+=7000;await live.panelState();await live.settled()}
+  await poll();await poll()
+  locked=false
+  for(status of ['closed','otherWeek','noWindow']){
+    canPrepare=false
+    await poll();await poll()
+  }
+  canPrepare=true;active=true
+  await poll();await poll()
+  assert.equal(attempts,0)
+  active=false
+  await poll();await poll()
+  assert.equal(attempts,1)
+  now+=300000
+  await poll()
+  assert.equal(attempts,2)
 })

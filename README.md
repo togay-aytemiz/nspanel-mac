@@ -33,7 +33,7 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 **Toplantı notu.** Wispr tuşu etkin medyayı duraklatmayı dener, çalışan odak sayacını beklemeye alır ve Notetaker’ı başlatır. Dikte ve not alma ayrı izlenir. Teams toplantısı sırasında kumanda açık kalır. Turuncu düğmede Wispr kayıt süresi görünür. Notu bitirmek için bu düğmeye dokunun. Teams görüşmesi yoksa not denetimleri kendiliğinden açılır. **Notu bitir** yalnızca Wispr’ın toplantı kaydına ait bitirme düğmesi veya menü komutu doğrulandığında çalışır. Düğme bulunamazsa Mac’te etkin toplantı notunu açıp tekrar deneyin. **Duraklat** yalnızca bu komutu sunan sürümlerde görünür. Çarpı yalnızca denetimleri kapatır. Wispr’a tekrar dokunarak geri dönebilirsiniz. Hareketli çizgiler kayıt durumunu temsil eder, ses ölçümü yapmaz. Kayıt bitince **Kaldığım yere dön** ile panelin duraklattığı odak sayacını ve doğrulanabilen müziği sürdürebilirsiniz. Sadece aynı açık Spotify veya Apple Music oturumunda aynı parça ve konum doğrulanırsa müzik devam eder. Tarayıcı videosu kendiliğinden başlamaz.
 
-**Yaklaşan toplantı.** Outlook’un Teams olarak tanımladığı etkinlikler başlangıçtan 5 dakika önce ve 5 dakika sonrasına kadar üst satırda görünür. Çakışma varsa listeden seçim yapın. **Katıl** doğrulanmış ön katılım bağlantısını açar. **Aç** ilgili Outlook etkinliğinde katılım seçeneğini arar. Erişilemiyorsa Outlook kartından veya Teams’ten devam edin. Toplantıya son katılım onayı Mac’te verilir.
+**Teams’e katılma.** Outlook’un Teams olarak işaretlediği toplantılar, başlamasına 5 dakika kala ana ekranın üst satırında görünür. Bitiş saati takvimdeki etkinliğin yüksekliğinden hesaplanır. Düğme planlanan bitişe kadar kalır. Süre okunamazsa başladıktan 5 dakika sonra gizlenir. Çakışma varsa **Seç** ile listeden seçim yapın. **Katıl** ön katılım ekranını açmayı dener. Doğrulanmış bağlantı bulunamazsa Outlook etkinliğinden veya Teams’ten devam edin. Son onayı Mac’te verirsiniz. Etkin görüşmede üst satır yerini Teams denetimlerine bırakır.
 
 ## Kurulum
 
@@ -50,7 +50,7 @@ nvm use 24.15.0
 1. Mac’te [bağlantı sayfasını](http://127.0.0.1:47831/) açın. Mac ve NSPanel aynı yerel ağda olmalı.
 2. Bu sayfada gösterilen yerel ağ adresini eWeLink’te NSPanel Pro cihazının **Webpages** bölümüne ekleyin. Adresin sonunda `/panel` bulunur. `127.0.0.1` yalnızca Mac’te çalışır.
 3. NSPanel’de sayfayı açın. Mac’te **Yeni kod al** düğmesine basın ve altı haneli kodu panele girin.
-4. Kullanacağınız özelliklere göre macOS’ta Masa Paneli için Erişilebilirlik, Otomasyon ve Yerel Ağ izinlerini verin. Outlook toplantılarını görmek için takvimi ayrı bir pencerede bu haftanın haftalık görünümünde açık tutun. Pencereyi küçültebilirsiniz.
+4. Kullanacağınız özelliklere göre macOS’ta Masa Paneli için Erişilebilirlik, Otomasyon ve Yerel Ağ izinlerini verin. Outlook açık ve arka plandayken, takvim penceresi eksikse panel bu pencereyi açıp küçültmeyi dener. Mac kilitliyken, Teams görüşmesi sırasında veya Outlook kapalı ya da gizliyken bunu yapmaz. Takvim okunamıyorsa Outlook’ta Takvim simgesine sağ tıklayıp yeni pencerede açın ve haftalık görünümde bu haftayı seçin. Pencereyi küçültebilirsiniz.
 
 Servis kullanıcı oturumu açılınca otomatik başlar. Bağlantı sayfasını kapatabilirsiniz. Mac uyurken kısayol komutlarını işleyemez.
 

@@ -113,6 +113,13 @@ try{
   await show('#upcoming')
   await tap('#upcoming');await p.waitForTimeout(280)
   assert.deepEqual(calls.slice(-2),['quiet',a.id])
+  const inProgress={...a,start:now-12*minute,end:now+minute}
+  info.calendar.meetings=[inProgress];await sync()
+  await show('#upcoming')
+  assert.equal(await p.locator('#joinText').innerText(),'Katıl')
+  assert.ok((await p.locator('#meetingWhen').innerText()).includes('Başladı'))
+  info.calendar.meetings=[{...inProgress,end:now}];await sync()
+  assert.ok(await p.locator('#upcoming').isHidden())
   info.calendar.meetings=[a,b];await sync()
   await tap('#upcoming');await show('#meetingList')
   await tap('#meetingList button:nth-child(2)');await p.waitForTimeout(220)

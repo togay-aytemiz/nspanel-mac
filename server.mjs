@@ -1,3 +1,4 @@
+import { createLive, joinable } from './live.mjs'
 import { createServer } from 'node:http'
 import { homedir, networkInterfaces } from 'node:os'
 import { join, extname } from 'node:path'
@@ -268,7 +269,7 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
   }
   async function joinMeeting(id, info) {
     if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) fail(400,'Toplantı seç.')
-    const meeting = info?.calendar?.meetings?.find(m=>m.id===id && Math.abs(m.start-now())<=300000)
+    const meeting = info?.calendar?.meetings?.find(m=>m.id===id && joinable(m,now()))
     if (!meeting) fail(409,'Toplantı artık listede görünmüyor.')
     let quiet
     audioPending = false
@@ -414,7 +415,7 @@ if (import.meta.main) {
   const directory = process.env.MASA_DATA || join(homedir(), 'Library', 'Application Support', 'MasaPaneli')
   const port = Number(process.env.MASA_PORT || 47831)
   const apps = listApps()
-  const live = process.env.MASA_NATIVE && process.env.MASA_DRY !== '1' ? (await import('./live.mjs')).createLive() : undefined
+  const live = process.env.MASA_NATIVE && process.env.MASA_DRY !== '1' ? createLive() : undefined
   const server = createMasa({ directory, apps, runMac, live, initialConfig:defaults(apps), dryRun:process.env.MASA_DRY === '1' })
   server.listen(port, '0.0.0.0', () => console.log('Masa · http://127.0.0.1:' + server.address().port + '/'))
 }

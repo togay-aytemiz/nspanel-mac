@@ -11,13 +11,18 @@ const execute=promisify(execFile)
 const commands=['mic','camera','share','stopShare','leave']
 const noCall={trusted:false,active:false,controls:[],badge:null,muted:null,camera:null,sharing:null}
 const flag=v=>typeof v==='boolean'?v:null
+export function joinable(item,now){
+  if(!Number.isSafeInteger(item?.start)||item.start>now+300000)return false
+  if(item.end==null)return item.start>=now-300000
+  return Number.isSafeInteger(item.end)&&item.end>item.start&&item.end-item.start<=86400000&&now<item.end
+}
 // The panel receives opaque meeting IDs, never Outlook objects or join URLs.
 export function calendarState(raw,now){
   const status=['ok','permission','closed','otherWeek','noWindow','loading'].includes(raw?.status)?raw.status:'error'
   const meetings=status==='ok'&&Array.isArray(raw.meetings)?raw.meetings.filter(item=>
     typeof item?.id==='string'&&/^[0-9a-f]{32}$/.test(item.id)&&
-    Number.isSafeInteger(item.start)&&Math.abs(item.start-now)<=300000
-  ).map(({id,start,title,canJoin})=>({id,start,canJoin:canJoin===true,
+    joinable(item,now)
+  ).map(({id,start,end,title,canJoin})=>({id,start,...(end==null?{}:{end}),canJoin:canJoin===true,
     title:typeof title==='string'?title.replace(/https?:\/\/\S+/gi,'').trim().slice(0,120)||'Toplantı':'Toplantı'})):[]
   return {status,meetings,start:status==='ok'&&Number.isSafeInteger(raw.start)?raw.start:null,
     badge:Number.isInteger(raw?.badge)&&raw.badge>0?raw.badge:null,inbox:raw?.inbox===true}
@@ -125,11 +130,25 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     }
     return info||{...noCall}
   }
+  let prepareAfter=0
+  async function readCalendar(){
+    const source=snapshot
+    const raw=await native('Outlook',[])
+    // Retry a missing view only after consecutive reads on an unlocked Mac.
+    // Never launch a closed Outlook or change a previously chosen week.
+    if(raw.status==='noWindow'&&raw.canPrepare===true&&source.calendar.status==='noWindow'&&clock()>=prepareAfter){
+      await pending.teams
+      if(source!==snapshot||source.locked!==false||source.teams.active||inAction)return calendarState(raw,clock())
+      prepareAfter=clock()+300000
+      try{return calendarState(await native('Outlook',['--prepare']),clock())}catch{}
+    }
+    return calendarState(raw,clock())
+  }
   function refresh(){
     if(snapshot.locked===true||snapshot.locked===null)return
     if(!inAction)update('teams',1250,readTeams,{...noCall})
     update('codex',1700,readCode,{state:'unavailable',count:0,at:null})
-    update('calendar',6000,async()=>calendarState(await native('Outlook',[]),clock()),
+    update('calendar',6000,readCalendar,
       {status:'error',start:null,meetings:[]})
     update('spotify',3300,readMusic,{status:'error'})
   }

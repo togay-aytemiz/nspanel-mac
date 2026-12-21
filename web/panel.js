@@ -226,7 +226,7 @@ function upcoming(now){
  const data=live&&live.calendar
  const list=data&&Array.isArray(data.meetings)?data.meetings:[]
  const before=nearby
- nearby=callId?[]:list.filter(m=>Math.abs(m.start-now)<=300000)
+ nearby=callId?[]:list.filter(m=>m.start<=now+300000&&(m.end==null?m.start>=now-300000:now<m.end))
  if(sheetMode==='meetingList'&&nearby.map(m=>m.id).join()!==before.map(m=>m.id).join())closeSheet()
  const first=nearby[0]
  $('upcoming').hidden=!first

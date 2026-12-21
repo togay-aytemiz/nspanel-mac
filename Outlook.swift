@@ -83,7 +83,17 @@ func meetingID(_ label:String,_ date:Date) -> String {
     let data=Data("\(milliseconds(date))\n\(label)".utf8)
     return SHA256.hash(data:data).prefix(16).map{String(format:"%02x",$0)}.joined()
 }
-func nearStart(_ date:Date, now:Date) -> Bool { abs(date.timeIntervalSince(now))<=300 }
+func endTime(_ start: Date, day: CGRect, event: CGRect) -> Date? {
+    guard day.height>=720, day.height<=12000, event.height>0, event.maxY<=day.maxY+2 else{return nil}
+    let minutes=((event.height+2)*1440/day.height).rounded()
+    guard minutes>=1, minutes<=1440 else{return nil}
+    return start.addingTimeInterval(minutes*60)
+}
+func nearStart(_ date:Date, now:Date, end:Date?=nil) -> Bool {
+    guard date.timeIntervalSince(now)<=300 else{return false}
+    if let end {return end>date && now<end}
+    return date.timeIntervalSince(now) >= -300
+}
 
 func trustedTeams(_ url:URL) -> Bool {
     guard let parts=URLComponents(url:url,resolvingAgainstBaseURL:false),
@@ -139,13 +149,28 @@ func joinRoute(_ controls:[AXUIElement]) -> Route? {
     }
     return nil
 }
+func eventAction(_ nodes:[AXUIElement])->(AXUIElement,String)? {
+    // AXCustomActions on the inner button expose "Show event" / "Open event".
+    var target:(AXUIElement,String)?
+    for verbs in [["Show event","Etkinliği göster"],["Open event","Etkinliği aç"]] {
+        for node in nodes where role(node)=="AXButton" {
+            if let name=actions(node).first(where:{namedAction($0,verbs)}) {target=(node,name);break}
+        }
+        if target != nil {break}
+    }
+    return target
+}
 struct Candidate {
     let label:String, title:String, date:Date
     let event:AXUIElement, win:AXUIElement
+    var end:Date? = nil
     var id:String {meetingID(label,date)}
     var json:[String:Any] {
-        ["id":id,"start":milliseconds(date),"title":displayTitle(title),
-         "canJoin":joinRoute([event]+children(event)) != nil]
+        let nodes=[event]+children(event)
+        var result:[String:Any]=["id":id,"start":milliseconds(date),"title":displayTitle(title),
+                                "canJoin":joinRoute(nodes) != nil || eventAction(nodes) != nil]
+        if let end { result["end"]=milliseconds(end) }
+        return result
     }
 }
 func distinct(_ candidates:[Candidate]) -> [Candidate] {
@@ -161,17 +186,10 @@ func descendants(_ node:AXUIElement, _ depth:Int)->[AXUIElement] {
 func reply(_ status:String,_ mode:String="none")->[String:Any] {["status":status,"mode":mode]}
 func openMeeting(_ item:Candidate,app:NSRunningApplication,root:AXUIElement)->[String:Any] {
     let event=item.event,win=item.win
-    guard desc(event)==item.label,nearStart(item.date,now:Date()) else{return reply("unavailable")}
+    guard desc(event)==item.label,nearStart(item.date,now:Date(),end:item.end) else{return reply("unavailable")}
     let nodes=[event]+children(event)
     if let route=joinRoute(nodes) {return route.open() ? reply("ok","teams") : reply("error")}
-    // AXCustomActions on the inner button expose "Show event" / "Open event".
-    var target:(AXUIElement,String)?
-    for verbs in [["Show event","Etkinliği göster"],["Open event","Etkinliği aç"]] {
-        for node in nodes where role(node)=="AXButton" {
-            if let name=actions(node).first(where:{namedAction($0,verbs)}) {target=(node,name);break}
-        }
-        if target != nil {break}
-    }
+    let target=eventAction(nodes)
     guard let (node,name)=target else{return reply("unavailable")}
     if (attr(win,"AXMinimized") as Bool?)==true {
         guard AXUIElementSetAttributeValue(win,"AXMinimized" as CFString,kCFBooleanFalse) == .success else{return reply("error")}
@@ -205,6 +223,75 @@ func openMeeting(_ item:Candidate,app:NSRunningApplication,root:AXUIElement)->[S
     }
     return reply("ok","outlook")
 }
+// Only recover a missing calendar in a running, background Outlook. Leave
+// the user's existing windows, selected week and mail view alone.
+func isCalendarWindow(_ window: AXUIElement) -> Bool {
+    children(window).contains { attr($0,"AXIdentifier") as String? == "cal_grid_header_today" }
+}
+func prepareCalendar() {
+    guard AXIsProcessTrusted(), let app=NSRunningApplication.runningApplications(withBundleIdentifier:appID).first,
+          !app.isActive, !app.isHidden else {return}
+    let root=AXUIElementCreateApplication(app.processIdentifier)
+    func windows()->[AXUIElement] {attr(root,"AXWindows") ?? []}
+    func main(_ w:AXUIElement)->Bool {attr(w,"AXIdentifier") as String? == "OutlookWindow"}
+    func waitFor(_ condition:()->Bool){
+        for _ in 0..<18 {
+            if condition(){return}
+            Thread.sleep(forTimeInterval:0.06)
+        }
+    }
+    guard let prior:[AXUIElement]=attr(root,"AXWindows"), !prior.contains(where:isCalendarWindow) else{return}
+    func created() -> AXUIElement? {
+        windows().first { w in main(w) && !prior.contains(where:{CFEqual($0,w)}) && isCalendarWindow(w) }
+    }
+    func navigation(_ window:AXUIElement)->(AXUIElement,AXUIElement)? {
+        for bar in children(window) {
+            if let button=children(bar).first(where:{role($0)=="AXButton" && ["Calendar","Takvim"].contains(attr($0,"AXHelp") ?? "")}) {
+                return (bar,button)
+            }
+        }
+        return nil
+    }
+    if prior.isEmpty {
+        let reopen=Process()
+        reopen.executableURL=URL(fileURLWithPath:"/usr/bin/open")
+        reopen.arguments=["-g","-b",appID]
+        do {try reopen.run()} catch {return}
+        waitFor {
+            guard let window=windows().first(where:main) else{return false}
+            return isCalendarWindow(window) || navigation(window) != nil
+        }
+    }
+    defer {
+        if !app.isActive, let window=created() {
+            _=AXUIElementSetAttributeValue(window,"AXMinimized" as CFString,kCFBooleanTrue)
+        }
+    }
+    let current=windows()
+    guard !app.isActive, !app.isHidden, !current.contains(where:isCalendarWindow),
+          let mail=current.first(where:main), let (bar,calendar)=navigation(mail) else{return}
+    if prior.isEmpty {
+        // Only switch the view of a window just created by this helper.
+        guard current.count==1,actions(calendar).contains("AXPress") else{return}
+        _=AXUIElementPerformAction(calendar,"AXPress" as CFString)
+    } else {
+        // Outlook attaches the contextual menu to the navigation bar.
+        func menu()->AXUIElement? {children(bar).first{role($0)=="AXMenu"}}
+        guard menu()==nil,actions(calendar).contains("AXShowMenu") else{return}
+        _=AXUIElementPerformAction(calendar,"AXShowMenu" as CFString)
+        waitFor {menu() != nil}
+        guard let popup=menu() else{return}
+        let choices=children(popup).filter {
+            role($0)=="AXMenuItem" && ["Open in New Window","Open in a New Window","Yeni Pencerede Aç"].contains(uiTitle($0))
+        }
+        guard choices.count==1, let open=choices.first, attr(open,"AXEnabled") as Bool? == true,
+              AXUIElementPerformAction(open,"AXPress" as CFString) == .success else {
+            _=AXUIElementPerformAction(popup,"AXCancel" as CFString)
+            return
+        }
+    }
+    waitFor {created() != nil}
+}
 func readOutlook(join:String?=nil)->[String:Any] {
     func absent(_ status:String)->[String:Any] {
         join==nil ? ["status":status,"meetings":[]] : reply(status)
@@ -220,7 +307,7 @@ func readOutlook(join:String?=nil)->[String:Any] {
     for win in wins.prefix(8) {
         guard attr(win,"AXIdentifier") as String? == "OutlookWindow" else{continue}
         let top=children(win)
-        let isCalendar=top.contains{attr($0,"AXIdentifier") as String? == "cal_grid_header_today"}
+        let isCalendar=isCalendarWindow(win)
         for pane in top where role(pane)=="AXSplitGroup" {
             let panels=children(pane)
             if !isCalendar {
@@ -241,12 +328,14 @@ func readOutlook(join:String?=nil)->[String:Any] {
                             if cal.isDate(date,inSameDayAs:now){today=true}
                             if date<cal.startOfDay(for:now.addingTimeInterval(-300)){continue}
                             for event in children(day).prefix(64) where role(event)=="AXButton" {
-                                guard let rect=frame(event),let time=timeInDay(date,bounds,rect),time >= now.addingTimeInterval(-300) else{continue}
+                                guard let rect=frame(event),let time=timeInDay(date,bounds,rect) else{continue}
+                                let end=endTime(time,day:bounds,event:rect)
+                                if time<=now && !nearStart(time,now:now,end:end){continue}
                                 let label=desc(event)
                                 if canceled(label){continue}
                                 if time>now && (start==nil || time<start!){start=time}
-                                if nearStart(time,now:now),let title=teamsTitle(label) {
-                                    candidates.append(Candidate(label:label,title:title,date:time,event:event,win:win))
+                                if nearStart(time,now:now,end:end),let title=teamsTitle(label) {
+                                    candidates.append(Candidate(label:label,title:title,date:time,event:event,win:win,end:end))
                                 }
                             }
                         }
@@ -262,12 +351,18 @@ func readOutlook(join:String?=nil)->[String:Any] {
     }
     let badge=inboxCounts.first ?? dockCount()
     let ms=today ? start.map{Int64($0.timeIntervalSince1970*1000)} : nil
-    return ["status":today ? "ok" : grid ? "otherWeek":"noWindow", "start":ms as Any,"badge":badge as Any,"inbox":!inboxCounts.isEmpty,"meetings":unique.map{$0.json}]
+    return ["status":today ? "ok" : grid ? "otherWeek":"noWindow",
+            "canPrepare":!grid && !app.isActive && !app.isHidden && !wins.contains(where:isCalendarWindow),
+            "start":ms as Any,"badge":badge as Any,"inbox":!inboxCounts.isEmpty,"meetings":unique.map{$0.json}]
 }
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(),0.1)
 let args=Array(CommandLine.arguments.dropFirst())
 let output:[String:Any]
 if args.isEmpty {output=readOutlook()}
+else if Array(args)==["--prepare"] {
+    prepareCalendar()
+    output=readOutlook()
+}
 else if args.count==2,args[0]=="--join",args[1].range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil {
     output=readOutlook(join:args[1])
 } else {output=reply("unavailable")}

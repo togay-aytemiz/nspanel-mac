@@ -480,3 +480,13 @@ test('Dikte ve mevcut Notetaker sırasında panel ikinci kaydı tetiklemez',asyn
  assert.deepEqual(actions,[])
  assert.ok((await state()).timer.end)
 })
+
+test('Katıl, başladıktan beş dakika sonra da geçerli ve tam bitişte kapanır',async t=>{
+  const {info,panel,tick,actions}=await desk(t)
+  info.calendar.meetings=[{id:meetingId,title:'Ekip',start:at-900000,end:at+300000,canJoin:true}]
+  const join=()=>panel('/api/join',{id:meetingId})
+  assert.equal((await join()).status,200)
+  tick(300000)
+  assert.equal((await join()).status,409)
+  assert.equal(actions.filter(x=>x.type==='join').length,1)
+})

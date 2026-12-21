@@ -38,6 +38,15 @@ for raw in [
     "https://teams.microsoft.com/l/meetup-join/other/0",
     "https://teams.microsoft.com/meet/12345678#other"
 ] {expect(!urlOK(raw))}
+let start=now.addingTimeInterval(-720)
+let day=CGRect(x:0,y:0,width:300,height:1440)
+let tile=CGRect(x:0,y:601,width:200,height:28)
+let end=endTime(start,day:day,event:tile)!
+expect(end.timeIntervalSince(start)==1800)
+expect(nearStart(start,now:now,end:end))
+expect(!nearStart(start,now:end,end:end))
+expect(!nearStart(start,now:start.addingTimeInterval(-301),end:end))
+expect(!nearStart(start,now:now,end:nil))
 let fake=AXUIElementCreateApplication(-1)
 func make(_ title:String, _ delay:Double)->Candidate {
     Candidate(label:title+", Microsoft Teams Meeting",title:title,date:now.addingTimeInterval(delay),event:fake,win:fake)
