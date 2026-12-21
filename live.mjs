@@ -101,17 +101,29 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
   }
   async function readTeams(){
     const source=snapshot
-    const info=teamsState(await native('Teams',[]))
+    const prior=source.teams
+    async function read(){
+      try{return teamsState(await native('Teams',[]))}catch{return null}
+    }
+    const recent=()=>prior.active&&clock()-lastSeen<4500
+    let info=await read()
     if(source!==snapshot)return
-    const prior=snapshot.teams
-    if(info.active){
+    // Teams can replace its toolbar while switching apps. Retry a missing
+    // observation once, without repeating any command or a permission denial.
+    if(recent()&&(!info||(info.trusted&&!info.active))){
+      await new Promise(resolve=>setTimeout(resolve,150))
+      if(source!==snapshot)return
+      info=await read()
+      if(source!==snapshot)return
+    }
+    if(info?.active){
       if(!prior.active)epoch=randomUUID()
       lastSeen=clock()
       info.session=epoch
-    }else if(info.trusted&&prior.active&&clock()-lastSeen<4500){
+    }else if(recent()&&(!info||info.trusted)){
       return {...prior,controls:[]}
     }
-    return info
+    return info||{...noCall}
   }
   function refresh(){
     if(snapshot.locked===true||snapshot.locked===null)return

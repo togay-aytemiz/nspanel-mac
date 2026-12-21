@@ -156,18 +156,30 @@ func monitorMarker(_ id: String) -> Bool {
     id == "call-monitor-title-id" || id == "call-monitor-titlebar-recording-indicator-anchor-id"
 }
 
-func selectMeeting(_ matches: [(meeting: Meeting, monitor: Bool)]) -> Meeting? {
+func selectMeeting(_ matches: [(meeting: Meeting, monitor: Bool)],
+                   background: Bool = false, command: String? = nil) -> Meeting? {
     if matches.count == 1 { return matches[0].meeting }
     guard matches.count == 2, let primary = matches.first(where: { !$0.monitor })?.meeting,
           let monitor = matches.first(where: { $0.monitor })?.meeting,
-          primary.controls == commands, monitor.controls == commands else { return nil }
-    for kind in [Control.mic, .camera, .share, .leave] {
-        guard let state = primary.buttons[kind]?.state, monitor.buttons[kind]?.state == state else { return nil }
+          let muted = primary.buttons[.mic]?.state, monitor.buttons[.mic]?.state == muted else { return nil }
+    // The floating toolbar can omit camera or sharing. Both windows have
+    // a verified Leave button. Reject contradictory states and never combine
+    // handles from different windows for a press.
+    for kind in [Control.camera, .share] {
+        if let a = primary.buttons[kind]?.state, let b = monitor.buttons[kind]?.state, a != b { return nil }
     }
-    return primary
+    let preferred = background ? monitor : primary
+    let other = background ? primary : monitor
+    if let command {
+        return preferred.buttons.values.contains { $0.action == command } ? preferred : other
+    }
+    if preferred.controls.contains("mic") != other.controls.contains("mic") {
+        return preferred.controls.contains("mic") ? preferred : other
+    }
+    return preferred.controls.count >= other.controls.count ? preferred : other
 }
 
-func currentMeeting() -> Meeting? {
+func currentMeeting(command: String? = nil) -> Meeting? {
     let instances = NSRunningApplication.runningApplications(withBundleIdentifier: teamsID)
     guard instances.count == 1 else { return nil }
     let root = AXUIElementCreateApplication(instances[0].processIdentifier)
@@ -207,7 +219,7 @@ func currentMeeting() -> Meeting? {
             if found.count > 2 { return nil }
         }
     }
-    return selectMeeting(found)
+    return selectMeeting(found, background: !instances[0].isActive, command: command)
 }
 
 func respond(_ data: [String: Any]) {
@@ -229,7 +241,7 @@ if args.isEmpty {
     respond(["ok": false, "error": "Geçersiz Teams işlemi."])
 } else if !trusted {
     respond(["ok": false, "error": "Mac’te Erişilebilirlik izni gerekli."])
-} else if let meeting = currentMeeting() {
+} else if let meeting = currentMeeting(command: args.first) {
     if meeting.press(args.first!) {
         respond(["ok": true])
     } else {

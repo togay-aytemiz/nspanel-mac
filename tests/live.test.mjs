@@ -225,3 +225,34 @@ fi
   assert.deepEqual(await live.control({session:teams.session,command:'mic'}),{ok:true})
   await live.settled()
 })
+
+test('Teams pencere değişiminde tek kopma kumandayı kapatmaz, eski komutlar çalışmaz',async()=>{
+  let now=10000,available=true,actions=0,missingOnce=false
+  const live=createLive({clock:()=>now,runner:async(name,args)=>{
+    if(name!=='Teams')return {}
+    if(args.length){actions++;return {ok:true}}
+    if(missingOnce){missingOnce=false;return {trusted:true,active:false}}
+    if(!available)throw Error('Teams read timed out')
+    return {trusted:true,active:true,controls:['mic','leave'],muted:true}
+  },readMusic:async()=>({}),readCode:async()=>({})})
+  async function poll(ms=1600){
+    now+=ms;live.state();await live.settled();return live.state().teams
+  }
+  const {session}=await poll()
+  missingOnce=true
+  const swapped=await poll()
+  assert.equal(swapped.session,session)
+  assert.ok(swapped.controls.includes('mic'))
+  available=false
+  const gap=await poll()
+  assert.equal(gap.session,session)
+  assert.deepEqual(gap.controls,[])
+  await assert.rejects(live.control({command:'mic',session}))
+  available=true
+  const restored=await poll()
+  assert.equal(restored.session,session)
+  assert.ok(restored.controls.includes('mic'))
+  available=false
+  assert.equal((await poll(5000)).active,false)
+  assert.equal(actions,0)
+})

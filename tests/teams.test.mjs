@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 
-test('Teams pairs only a matching compact monitor with one full toolbar', {skip:process.platform!=='darwin'},()=>{
+test('Teams keeps microphone access during a background toolbar change', {skip:process.platform!=='darwin'},()=>{
   const src=readFileSync(new URL('../Teams.swift',import.meta.url),'utf8')
-  const end=src.indexOf('func currentMeeting()')
+  const end=src.indexOf('func currentMeeting(')
   assert.ok(end>0)
   const body=src.slice(0,end)+String.raw`
 let stub=AXUIElementCreateSystemWide()
@@ -24,6 +24,19 @@ expect(selectMeeting([])==nil)
 expect(selectMeeting([(main,false)])?.controls == commands)
 expect(selectMeeting([(main,false),(monitor,true)])?.controls == commands)
 expect(selectMeeting([(monitor,true),(main,false)])?.controls == commands)
+// The monitor can omit video / sharing while another app has focus.
+let compact=Meeting([button(.mic,true),button(.leave,true)])!
+expect(selectMeeting([(main,false),(compact,true)])?.controls == commands)
+expect(selectMeeting([(compact,false),(monitor,true)])?.controls == commands)
+expect(selectMeeting([(compact,false),(compact,true)])?.controls == ["mic","leave"])
+let pair=[(main,false),(compact,true)]
+expect(selectMeeting(pair,background:true)?.controls == commands)
+expect(selectMeeting(pair,background:true,command:"mic")?.controls == ["mic","leave"])
+expect(selectMeeting(pair,background:false,command:"mic")?.controls == commands)
+expect(selectMeeting(pair,background:true,command:"camera")?.controls == commands)
+expect(selectMeeting([(compact,true)],background:true)?.controls == ["mic","leave"])
+let cameraChanged=Meeting([button(.mic,true),button(.camera,true),button(.leave,true)])!
+expect(selectMeeting([(main,false),(cameraChanged,true)],background:true,command:"mic")==nil)
 expect(selectMeeting([(main,false),(main,false)])==nil)
 expect(selectMeeting([(monitor,true),(monitor,true)])==nil)
 expect(selectMeeting([(main,false),(different,true)])==nil)

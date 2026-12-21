@@ -146,6 +146,22 @@ try{
   await tap('#backCall');await show('#meeting')
   assert.ok(await topmost())
   assert.ok(!posts.includes('/api/meeting'))
+  // Replacing the Teams toolbar must neither close the remote nor repeat a tap.
+  const sent=[]
+  live.control=async({command,session})=>{
+   sent.push([command,session])
+   if(command==='mic')info.teams.muted=!info.teams.muted
+   return {ok:true}
+  }
+  info.teams={...meeting,controls:[]};await sync()
+  assert.ok(await p.locator('#meeting').isVisible())
+  assert.ok(await p.locator('#mic').isDisabled())
+  info.teams.controls=['mic','leave'];await sync()
+  await p.waitForTimeout(700)
+  await tap('#mic');await show('#mic.on:enabled')
+  assert.equal(await p.locator('#mic small').innerText(),'Açık')
+  assert.deepEqual(sent,[['mic',meeting.session]])
+  assert.ok(await topmost())
   info.teams={active:false};await sync();await show('#deck')
   info.locked=true;await sync();await show('#lockClock')
   assert.equal(await p.locator('button:visible').count(),0)

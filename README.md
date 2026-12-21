@@ -11,7 +11,7 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 ## Panelde neler var?
 
-- **Teams** tuşu medyayı duraklatmayı dener ve Teams’i öne getirir. Toplantı algılandığında mikrofon, kamera, paylaşım ve ayrılma kontrolleri görünür.
+- **Teams** tuşu medyayı duraklatmayı dener ve Teams’i öne getirir. Toplantı algılandığında Teams arka planda olsa da kumanda görünür. Başka bir uygulamadayken mikrofonu panelden açıp kapatabilirsiniz. **Tuşlar** ile kısayollara, **Görüşme** ile kumandaya dönersiniz.
 - **Kitle** tuşu ses çıkışını kontrol eder, etkin medyayı duraklatmayı dener ve Mac’i kilitler. Kilit doğrulandıktan sonra Mac ekranı kararır. Panelde saat görünümü açılır.
 - **Spotify** tuşu çalan parçayı ve ilerlemeyi gösterir.
 - **Codex** tuşu devam eden işleri, hazır yanıtları, onay bekleyen ve kesilen işleri gösterir. Sol üstte son yerel ölçüme göre kalan haftalık kota yer alır. Ölçüm 24 saati doldurduğunda veya kota yenilendiğinde yeni veri gelene kadar yüzde gizlenir.
