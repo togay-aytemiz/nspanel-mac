@@ -82,11 +82,11 @@ func displayTitle(_ title:String) -> String {
 // A day-strip entry is display-only. Keep just the subject before Outlook's
 // location separator and never attach event handles, IDs or invitation links.
 func agendaEntry(_ label:String, start:Date, end:Date?, now:Date) -> [String:Any]? {
-    guard let end, end > now, start < end, end.timeIntervalSince(start) < 86400,
+    guard let end, start < end, end.timeIntervalSince(start) < 86400,
           Calendar.current.isDate(start,inSameDayAs:now), !canceled(label) else {return nil}
     let subject=label.prefix { !$0.isNewline && $0 != "," && $0 != ";" }.trimmingCharacters(in:.whitespacesAndNewlines)
     let privateText = #"(?i)://|msteams:|mailto:|tel:|data:|www\.|@|[/\\]|\p{C}|\d{8,}|\.[\p{L}]{2,}|\d+\.\d+\.\d+\.\d+"#
-    let unsafe=subject.isEmpty || subject.range(of:privateText,options:.regularExpression) != nil
+    let unsafe=end <= now || subject.isEmpty || subject.range(of:privateText,options:.regularExpression) != nil
     return ["start":milliseconds(start),"end":milliseconds(end),
             "title":unsafe ? "Etkinlik" : String(subject.prefix(64))]
 }
@@ -343,14 +343,16 @@ func readOutlook(join:String?=nil)->[String:Any] {
                             for event in children(day).prefix(64) where role(event)=="AXButton" {
                                 guard let rect=frame(event),let time=timeInDay(date,bounds,rect) else{continue}
                                 let end=endTime(time,day:bounds,event:rect)
-                                if time<=now && !nearStart(time,now:now,end:end){continue}
+                                let canJoin=nearStart(time,now:now,end:end)
+                                // Keep today's elapsed slots only for the read-only day strip.
+                                if time<=now && !canJoin && (join != nil || !isToday || end == nil){continue}
                                 let label=desc(event)
                                 if canceled(label){continue}
                                 if join==nil, isToday, let entry=agendaEntry(label,start:time,end:end,now:now) {
                                     agenda.append(entry)
                                 }
                                 if time>now && (start==nil || time<start!){start=time}
-                                if nearStart(time,now:now,end:end),let title=teamsTitle(label) {
+                                if canJoin,let title=teamsTitle(label) {
                                     candidates.append(Candidate(label:label,title:title,date:time,event:event,win:win,end:end))
                                 }
                             }

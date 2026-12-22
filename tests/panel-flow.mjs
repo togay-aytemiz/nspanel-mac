@@ -15,7 +15,9 @@ const minute=60000
 const future=now+21*minute
 const info={locked:false,teams:{badge:3},calendar:{status:'ok',start:future,meetings:[],badge:2},wispr:{status:'idle'},codex:{counts:{ready:1,busy:2},quota:{remaining:74,resetsAt:now+86400000}}}
 info.day={focus:135*minute,meeting:90*minute,rest:20*minute,mode:'focus',elapsed:0}
-info.calendar.agenda=[{title:'Ürün toplantısı',start:future,end:future+30*minute},
+info.day.history=[{start:now-50*minute,end:now-20*minute,mode:'focus'},
+ {start:now-20*minute,end:now-5*minute,mode:'meeting'},{start:now-5*minute,end:now,mode:'rest'}]
+info.calendar.agenda=[{title:'Etkinlik',start:now-30*minute,end:now-10*minute},{title:'Ürün toplantısı',start:future,end:future+30*minute},
  {title:'Tasarım ekibi',start:future+90*minute,end:future+135*minute}]
 const calls=[]
 const live={state:()=>info,panelState:()=>{info.wispr.at=now;return info},join:id=>{calls.push(id);return 'teams'}}
@@ -59,6 +61,20 @@ try{
   assert.equal(await p.locator('#dayTitle').innerText(),'Ürün toplantısı')
   assert.equal(await p.locator('#dayCount').innerText(),'2')
   assert.equal(await p.locator('#focusTotal').innerText(),'2s 15d')
+  assert.equal(await p.locator('#rings').innerText(),'2')
+  assert.equal(await p.locator('#rail i.past').count(),1)
+  assert.equal(await p.locator('#rail i.next').count(),1)
+  assert.equal(await p.locator('#rail b:not(.elapsed)').count(),3)
+  assert.equal(await p.locator('#hours .past').innerText(),'09')
+  const laps=await p.evaluate(()=>{
+    const meter=document.querySelector('#focusRing'),track=document.querySelector('#rings .tracks circle')
+    return [0,60,180,240,300,480,540].map(m=>{
+      drawRing(meter,track,m*60000)
+      const [arc,length]=meter.getAttribute('stroke-dasharray').split(' ').map(Number)
+      return [meter.style.visibility==='hidden'?0:Math.round(100*arc/length),Number(track.getAttribute('stroke-opacity'))]
+    })
+  })
+  assert.deepEqual(laps,[[0,.18],[25,.18],[75,.18],[100,.18],[25,.52],[100,.52],[25,.52]])
   // A fixed workday, even for events crossing the edges and outside work hours.
   const line=await p.evaluate(()=>{
     const at=(h,m=0)=>+new Date(2026,11,18,h,m)
@@ -85,6 +101,17 @@ try{
   }
   await tap('#rings');await show('#today')
   assert.equal(await p.locator('#agenda>div').count(),2)
+  await tap('#hourView');await show('#hourly')
+  assert.deepEqual(await p.locator('#hourRows tr>*').allTextContents(),['09–10','19 dk','15 dk','5 dk'])
+  assert.equal(await p.locator('#todayRings .focus').getAttribute('stroke-dasharray'),await p.locator('#focusRing').getAttribute('stroke-dasharray'))
+  assert.ok(await p.evaluate(()=>{
+    const at=(h,m=0)=>+new Date(2026,11,18,h,m)
+    hourlyBreakdown(at(11),[{start:at(9,45),end:at(10,20),mode:'meeting'}])
+    drawDayLine(at(11),[{start:at(10),end:at(12)},{start:at(13),end:at(14)}])
+    return document.querySelector('#rail .current')&&document.querySelector('#rail .next')&&
+      Array.from(document.querySelectorAll('#hourRows tr td:nth-child(3)'),e=>e.textContent).join()==='15 dk,20 dk'
+  }))
+  await tap('#programView');await show('#agenda')
   await tap('#closeSheet')
   for(const icon of ['timer','away']){
    const image=p.locator('#keys [data-icon='+icon+'] img')

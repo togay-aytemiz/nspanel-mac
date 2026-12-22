@@ -213,8 +213,7 @@ button:focus,button:active{outline:none}
 #dayStrip button{display:flex;background:none;border:0;box-shadow:none;padding:0;flex-direction:column;justify-content:center;height:100%;border-radius:3vmin}
 #rings{position:relative;align-items:center;flex:none;width:25vmin;margin-right:4vmin}
 #rings svg{position:absolute;width:25vmin;height:25vmin;top:50%;left:0;transform:translateY(-50%)}
-#rings b{font-size:4vmin;line-height:1.1}
-#rings small{font-size:2.5vmin;color:#dddcee;font-weight:550}
+#rings b{font-size:5.5vmin;line-height:1;font-variant-numeric:tabular-nums}
 #dayBody{flex:1;min-width:0;text-align:left;align-items:stretch}
 .dayHead,.stats{display:flex;align-items:center;justify-content:space-between}
 .dayHead{height:6.5vmin;margin-bottom:2.4vmin}
@@ -225,11 +224,22 @@ button:focus,button:active{outline:none}
 .stats small:before{content:"";width:1.5vmin;height:1.5vmin;border-radius:50%;background:currentColor;display:inline-block;margin-right:.9vmin;vertical-align:.15vmin}
 .stats .focus{color:#70f5c5}.stats .talk{color:#c2a4ff}.stats .rest{color:#ffb674}
 .stats b{color:white;font-size:3.8vmin;letter-spacing:-.12vmin;white-space:nowrap;margin-top:.4vmin}
-#schedule,#dayWave{display:block;margin-top:3vmin;height:6.5vmin}
-#rail{display:block;position:relative;background:#48495a;height:2vmin;border-radius:1vmin}
-#rail i,#rail em{position:absolute;top:0;bottom:0;background:#c2a4ff;border-radius:.65vmin}
-#rail em{width:.65vmin;top:-.9vmin;bottom:-.9vmin;transform:translateX(-50%);background:#70f5c5;box-shadow:0 0 0 1px #10241f}
-#hours{display:block;position:relative;height:3.4vmin;font-weight:550;color:#dbdcef;font-size:2.85vmin;margin-top:1.1vmin;font-variant-numeric:tabular-nums}
+#schedule,#dayWave{display:block;margin-top:2.4vmin;height:7.1vmin}
+#rail{display:block;position:relative;z-index:0;background:#48495a;height:2.9vmin;border-radius:.7vmin}
+#rail span,#rail i,#rail b,#rail em{position:absolute;top:0;bottom:0}
+#rail span{left:0;background:#20212d;border-radius:.7vmin 0 0 .7vmin}
+#rail i{background:#aa91db;border-radius:.55vmin}
+#rail i.past{background:#8971b4;bottom:56%;border-radius:.3vmin}
+#rail i.current{background:#f0d3ff;z-index:2}
+#rail i.next{background:#d5b5ff;z-index:1}
+#rail b{z-index:3;top:54%;border-top:1px solid #101019}
+#rail b.elapsed{background:#20212d}
+#rail b.focus{background:#4eac90}
+#rail b.meeting{background:#a489dc}
+#rail b.rest{background:#cf8d57}
+#rail em{z-index:4;width:.65vmin;top:-.7vmin;bottom:-.7vmin;transform:translateX(-50%);background:#70f5c5;box-shadow:0 0 0 1px #10241f;border-radius:.5vmin}
+#hours{display:block;position:relative;height:3.4vmin;font-weight:550;color:#e3e4f5;font-size:2.85vmin;margin-top:.85vmin;font-variant-numeric:tabular-nums}
+#hours .past{color:#8b8b9e}
 #hours span{position:absolute;top:0;transform:translateX(-50%)}
 #hours span:first-child{transform:none}
 #hours span:last-child{transform:translateX(-100%)}
@@ -240,7 +250,7 @@ button:focus,button:active{outline:none}
 #today .stats{padding:2vmin 0}
 #today .stats small{font-size:3.6vmin}
 #today .stats b{font-size:5.4vmin}
-#today #focusHint{color:#cdcce0;font-size:3.25vmin;margin:1vmin 0 4vmin}
+#today #focusHint{color:#cdcce0;font-size:3.25vmin;margin:1vmin 0 2vmin}
 #agenda{overflow-y:auto;max-height:36vmin;margin-top:2vmin}
 #agenda>div{display:flex;align-items:center;border-top:1px solid #ffffff24;padding:2.4vmin 0;font-weight:550;font-size:3.7vmin}
 #agenda time{color:#ccafff;font-variant-numeric:tabular-nums;flex:none;margin-right:3vmin}
@@ -261,4 +271,18 @@ button:focus,button:active{outline:none}
 #today .stats{flex-direction:column;align-items:stretch;width:60%;padding:0}
 #today .stats>span{flex-direction:row;align-items:center;justify-content:space-between;height:8vmin}
 #today .stats b{font-size:4.25vmin;margin:0}
-#today #agenda{max-height:27vmin}
+#dayViews{display:flex;margin-bottom:1vmin;border-bottom:1px solid #555369}
+#dayViews button{flex:1;font-size:3.7vmin;font-weight:600;color:#c4c2d8;background:none;box-shadow:none;border:0;border-radius:0;border-bottom:.55vmin solid transparent}
+#dayViews button:focus-visible{outline:2px solid #c7adff;outline-offset:-2px}
+#dayViews button[aria-pressed=true]{border-color:#c7adff;color:white}
+#today #agenda,#hourly{max-height:25vmin;overflow-y:auto;margin-top:0}
+#agendaTitle{font-size:3.6vmin;font-weight:500;color:#ccc9de}
+#hourly table{font-size:3.55vmin;font-variant-numeric:tabular-nums;border-collapse:collapse;width:100%;text-align:right}
+#hourly th,#hourly td{padding:1.3vmin .7vmin}
+#hourly th{font-weight:600}
+#hourly th:first-child{text-align:left;color:#d9d8e9}
+#hourly thead th{position:sticky;top:0;background:#212032}
+#hourly thead th:nth-child(2){color:#70f5c5}
+#hourly thead th:nth-child(3){color:#c2a4ff}
+#hourly thead th:nth-child(4){color:#ffb674}
+#hourly tr+tr{border-top:1px solid #444358}

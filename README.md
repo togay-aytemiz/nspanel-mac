@@ -13,7 +13,8 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 - **Teams** tuşu medyayı duraklatmayı dener ve Teams’i öne getirir. Toplantı algılandığında Teams arka planda olsa da kumanda görünür. Başka bir uygulamadayken mikrofonu panelden açıp kapatabilirsiniz. **Tuşlar** ile kısayollara, **Görüşme** ile kumandaya dönersiniz. Kısa bağlantı kesintilerinde seçtiğiniz ekran korunur. Teams denetimleri yeniden doğrulanana kadar düğmeler pasif kalır. Panel art arda üç kontrolde görüşme bulamazsa ana ekrana döner. Durum belirsizse son doğrulamadan itibaren 20 saniye bekler.
 - **Kitle** tuşu ses çıkışını kontrol eder, etkin medyayı duraklatmayı dener ve Mac’i kilitler. Kilit doğrulandıktan sonra Mac ekranı kararır. Panelde saat görünümü açılır.
-- **Gün şeridi** bugünün kalan toplantılarını, sonraki etkinliği ve 09.00–19.00 arasındaki takvimi gösterir. Yeşil çizgi bu saatler içinde şu anı, mor bloklar takvimde ayrılmış zamanı gösterir. Saat aralığı yalnızca çizelgeyi sınırlar. Halkalara dokunarak programı ve günlük toplamları açabilirsiniz.
+- **Gün şeridi** bugünün kalan toplantılarını, sonraki etkinliği ve 09.00–19.00 arasındaki takvimi gösterir. Halkaların ortasındaki sayı henüz başlamamış toplantıların sayısıdır. Yeşil çizgi şu anı işaretler. Geçmiş saatler ve bitmiş toplantılar soluk, devam eden ve sıradaki etkinlikler parlak mor görünür. Geçmişte üst sıra Outlook’taki planı, alt sıra ölçülen odak, görüşme ve molaları gösterir. Ölçülmeyen aralıklar boş kalır.
+- **Saatlik dağılım** için halkalara dokunun. Programın yanındaki sekmede 09.00–19.00 arasında her saat için ölçülen süreleri görebilirsiniz. Saat sınırını aşan görüşme iki saate bölünür. Yalnızca ölçüm olan saatler listelenir. Günlük toplamlar bu saatlerin dışında da işlemeye devam eder.
 - **Codex** tuşu devam eden işleri, hazır yanıtları, onay bekleyen ve kesilen işleri gösterir. Sol üstte son yerel ölçüme göre kalan haftalık kota yer alır. Ölçüm 24 saati doldurduğunda veya kota yenilendiğinde yeni veri gelene kadar yüzde gizlenir.
 - **Outlook** tuşu okunmamış posta sayısını gösterir. Sıradaki etkinliğe kalan süre gün şeridindedir.
 - **Odak / Mola** tuşu iki sayacı da yönetir. Süre seçmek veya açık sayaca dönmek için dokunun. Dişli simgesinden arka planı değiştirebilirsiniz.
@@ -27,7 +28,7 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
   <img src="docs/toplantilar.png" width="248" alt="Çakışan iki Teams toplantısı">
 </p>
 
-**Günlük süreler.** Yeşil halka tahmini odak süresini, mor halka görüşmeleri, turuncu halka molaları gösterir. Halkalar aynı ölçeği kullanır. En uzun süre üç saati geçince ölçek tam saatlere genişler. Ayrıntıyı açınca ölçeği görebilirsiniz.
+**Günlük süreler.** Yeşil halka tahmini odak süresini, mor halka görüşmeleri, turuncu halka molaları gösterir. Her halkada bir tam tur 4 saat, çeyrek tur 1 saattir. Yeni tur başladığında önceki tur koyu bir zemin olarak kalır. Örneğin 5 saatlik odakta yeşil halkanın tamamı dolu, ilk çeyreği parlaktır.
 
 - Mac’in kilidi açıkken klavye veya işaretçi kullanımından sonraki ilk 4 dakika odak sayılır. Ardından otomatik mola başlar. Tekrar yazdığınızda veya işaretçiyi hareket ettirdiğinizde odak devam eder. Örneğin 10 dakikalık hareketsizlikte 4 dakika odak, 6 dakika mola kaydedilir. Bu bir tahmindir. Uzun okumalar da mola sayılabilir.
 - Aktif Teams görüşmesi veya Wispr toplantı notu diğer sayaçların önüne geçer. İkisi birlikteyken aynı dakika bir kez sayılır. Takvimde bir etkinliğin bulunması süreyi artırmaz. Duraklatılmış not tek başına toplantı sayılmaz.
@@ -64,7 +65,7 @@ Servis kullanıcı oturumu açılınca otomatik başlar. Bağlantı sayfasını 
 
 Panel yerel ağda HTTP kullanır. Yalnızca güvendiğiniz ağda kullanın ve 47831 numaralı bağlantı noktasını internete açmayın. Eşleşmiş cihaz Mac’teki kısayolları çalıştırabilir. Erişimi Mac’teki bağlantı sayfasından kaldırabilirsiniz.
 
-Günlük sayaç dosyası `activity.json` yalnızca gün ve üç süre toplamını tutar. Tuş içeriği ve fare konumları okunmaz. Outlook’tan alınan bugünkü saatli etkinliklerin kısa başlıkları ile saatleri eşleşmiş ekrana iletilir ve sayaç dosyasına yazılmaz.
+Mac’teki `activity.json` yalnızca bugünün toplamlarını ve en son 1024 ölçüm aralığının türünü, başlangıcını ve bitişini tutar. Önceki sürümden gelen toplamlar korunur. O sürelerin hangi saatlerde geçtiği bilinmediği için geçmişe dağıtılmaz. Tuş içeriği ve fare konumları okunmaz. Outlook’tan alınan bugünkü saatli etkinliklerin kısa başlıkları ile saatleri eşleşmiş ekrana iletilir ve sayaç dosyasına yazılmaz.
 
 Ayarlar ve eşleşme bilgileri `~/Library/Application Support/MasaPaneli/` altında tutulur. Codex göstergesi yerel oturum kayıtlarından durum ve kullanım ölçümlerini okur. Wispr göstergesi kayıt süresini belirlemek için yerel toplantı bilgilerini kullanabilir. Uygulama sürümleri ve izinler bu göstergelerin çalışmasını etkileyebilir.
 

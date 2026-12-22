@@ -3,7 +3,9 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 
 const idleLimit=4*60*1000, maxGap=30000, checkpoint=10000
-const blank=()=>({focus:0,meeting:0,rest:0})
+const historyLimit=1024
+const modes=['focus','meeting','rest']
+const blank=()=>({focus:0,meeting:0,rest:0,history:[]})
 
 function observation(now,info,timer){
   if(info?.locked!==false)return {mode:'idle',locked:true}
@@ -18,12 +20,27 @@ function observation(now,info,timer){
   return {mode:autoUntil===null?'idle':autoUntil>now?'focus':'rest',autoUntil}
 }
 
-// Store one local day's totals only. Never restore a running interval after restart.
-function restore(file,day){
+// Older checkpoints have only totals. Never invent timestamps for those minutes.
+function restoreHistory(data,now){
+  if(!Array.isArray(data.history))return []
+  const history=[],remaining={focus:data.focus,meeting:data.meeting,rest:data.rest}
+  let cursor=data.day
+  for(const span of data.history.slice(-historyLimit)){
+    const {start,end,mode}=span||{}
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||!modes.includes(mode)||
+       start<cursor||end<=start||end>now||end-start>remaining[mode])return []
+    remaining[mode]-=end-start
+    history.push({start,end,mode})
+    cursor=end
+  }
+  return history
+}
+
+function restore(file,day,now){
   try{
     const data=JSON.parse(readFileSync(file,'utf8'))
-    if(data.day===day&&['focus','meeting','rest'].every(k=>Number.isSafeInteger(data[k])&&data[k]>=0)){
-      return {focus:data.focus,meeting:data.meeting,rest:data.rest}
+    if(data.day===day&&modes.every(k=>Number.isSafeInteger(data[k])&&data[k]>=0)){
+      return {focus:data.focus,meeting:data.meeting,rest:data.rest,history:restoreHistory(data,now)}
     }
   }catch{/* First run or unreadable checkpoint. */}
   return blank()
@@ -49,7 +66,15 @@ export function createActivity(directory){
   function charge(next,from,to){
     if(to<=from)return
     enter(next,from)
-    if(next!=='idle')totals[next]+=to-from
+    if(next==='idle')return
+    totals[next]+=to-from
+    // Keep the same boundaries as the totals, never bridging a missing sample.
+    const history=totals.history,last=history.at(-1)
+    if(last?.mode===next&&last.end===from)last.end=to
+    else{
+      history.push({start:from,end:to,mode:next})
+      if(history.length>historyLimit)history.shift()
+    }
   }
   return function sample(now,info,timer){
     // A backward clock correction must not allow the same seconds to count twice.
@@ -58,7 +83,7 @@ export function createActivity(directory){
     const current=observation(now,info,timer)
     const reset=day!==midnight
     if(reset){
-      totals=day===undefined?restore(file,midnight):blank()
+      totals=day===undefined?restore(file,midnight,now):blank()
       day=midnight
     }
     // A panel refresh and the background heartbeat share the same cursor.
@@ -92,6 +117,6 @@ export function createActivity(directory){
     enter(current.mode,now)
     if(reset||now-lastSave>=checkpoint||previous?.mode!==mode)save(now)
     previous={at:now,...current}
-    return {...totals,mode,elapsed:mode==='idle'?0:now-started}
+    return {...totals,history:totals.history.map(span=>({...span})),mode,elapsed:mode==='idle'?0:now-started}
   }
 }

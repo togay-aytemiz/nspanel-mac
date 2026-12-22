@@ -62,7 +62,7 @@ function wallpaper(name){
 }
 // The saved nine positions are also action IDs. Only change the presentation of
 // the standard deck, so paired devices, private shortcuts and timers keep working.
-let daily=false,slotIcons=[],agendaRows=[],timelineKey=''
+let daily=false,slotIcons=[],timelineKey=''
 function deckOrder(slots){
  slotIcons=slots.map(s=>s&&s.icon)
  const original=['teams','spotify','away','wispr','obsidian','codex','timer','cup','outlook']
@@ -99,56 +99,112 @@ function textAt(id,value){
  const el=$(id)
  if(el.textContent!==value)el.textContent=value
 }
-function drawDayLine(now,rows){
- const start=new Date(now)
- const first=9,last=19
- const from=start.setHours(first,0,0,0),span=start.setHours(last,0,0,0)-from
- const key=from+'|'+rows.map(r=>r.start+'-'+r.end).join()
+const hourMs=3600000,lap=4*hourMs,activities=['focus','meeting','rest']
+function workStart(now){
+ return new Date(now).setHours(9,0,0,0)
+}
+function drawDayLine(now,rows,history=[]){
+ const from=workStart(now),span=10*hourMs
+ // Quantize only the redraw key. Durations below use the actual measured boundaries.
+ const key=[from,Math.floor(now/60000),rows.map(r=>[r.start,r.end,now>=r.start,now>=r.end]),
+  history.map(r=>[r.start,r.mode,Math.floor(r.end/60000)])].join('|')
+ const rail=$('rail')
  if(timelineKey!==key){
   timelineKey=key
-  const rail=$('rail')
   rail.textContent='';$('hours').textContent=''
-  for(const item of rows){
-   const left=Math.max(0,(item.start-from)/span),right=Math.min(1,(item.end-from)/span)
-   if(right<=left)continue
-   const block=document.createElement('i')
-   block.style.left=(100*left)+'%';block.style.width=((right-left)*100)+'%'
-   rail.appendChild(block)
+  function block(tag,kind,start,end){
+   const left=Math.max(0,(start-from)/span),right=Math.min(1,(end-from)/span)
+   if(right<=left)return
+   const el=document.createElement(tag)
+   el.className=kind
+   el.style.left=(100*left)+'%';el.style.width=((right-left)*100)+'%'
+   rail.appendChild(el)
   }
+  block('span','elapsed',from,now)
+  const next=rows.find(r=>r.start>now)
+  for(const r of rows){
+   const kind=r.end<=now?'past':r.start<=now?'current':r.start===next.start?'next':'later'
+   block('i',kind,r.start,r.end)
+  }
+  // Mask the elapsed half of an ongoing appointment before laying down measured time.
+  block('b','elapsed',from,now)
+  for(const r of history)block('b',r.mode,r.start,Math.min(now,r.end))
   rail.appendChild(document.createElement('em'))
-  for(let hour=first;hour<=last;hour+=2){
+  for(let hour=9;hour<=19;hour+=2){
    const mark=document.createElement('span')
    mark.textContent=two(hour)
-   mark.style.left=(100*(hour-first)/(last-first))+'%'
+   mark.style.left=(10*(hour-9))+'%'
+   if(from+(hour-9)*hourMs<now)mark.className='past'
    $('hours').appendChild(mark)
   }
  }
- const marker=$('rail').lastChild
+ const marker=rail.lastChild
  marker.hidden=now<from||now>from+span
  if(!marker.hidden)marker.style.left=((now-from)*100/span)+'%'
+}
+function hourlyBreakdown(now,history){
+ const from=workStart(now),rows=[]
+ for(let i=0;i<10;i++){
+  const start=from+i*hourMs,end=Math.min(now,start+hourMs)
+  if(start>=end)break
+  const totals={focus:0,meeting:0,rest:0}
+  for(const r of history){
+   const ms=Math.min(end,r.end)-Math.max(start,r.start)
+   if(ms>0)totals[r.mode]+=ms
+  }
+  if(!activities.some(name=>totals[name]))continue
+  rows.push([two(9+i)+'–'+two(10+i),...activities.map(name=>{
+   const ms=totals[name]
+   return !ms?'—':ms<60000?'<1 dk':Math.floor(ms/60000)+' dk'
+  })])
+ }
+ const body=$('hourRows'),key=JSON.stringify(rows)
+ if(body.dataset.rows===key)return
+ body.dataset.rows=key;body.textContent=''
+ $('hourEmpty').hidden=rows.length>0
+ for(const values of rows){
+  const tr=document.createElement('tr')
+  values.forEach((value,i)=>{
+   const cell=document.createElement(i?'td':'th')
+   cell.textContent=value;tr.appendChild(cell)
+  })
+  body.appendChild(tr)
+ }
+}
+function dayView(hourly){
+ $('hourly').hidden=!hourly;$('program').hidden=hourly
+ $('programView').setAttribute('aria-pressed',String(!hourly))
+ $('hourView').setAttribute('aria-pressed',String(hourly))
+ tick()
+}
+$('programView').onclick=()=>dayView(false)
+$('hourView').onclick=()=>dayView(true)
+function drawRing(meter,track,value){
+ const length=2*Math.PI*Number(meter.getAttribute('r'))
+ // Keep an exact multiple fully lit until the next lap actually starts.
+ const progress=value%lap||lap
+ track.setAttribute('stroke-opacity',value>lap?'.52':'.18')
+ meter.style.visibility=value>0?'visible':'hidden'
+ meter.setAttribute('stroke-dasharray',length*progress/lap+' '+length)
 }
 function dayTick(now,mode,recordTime){
  const day=live&&live.day||{},cal=live&&live.calendar||{}
  const available=cal.status==='ok'
- agendaRows=available?(cal.agenda||[]).filter(row=>row.end>now):[]
+ const schedule=available?cal.agenda||[]:[]
+ const agendaRows=schedule.filter(row=>row.end>now)
  const future=agendaRows.filter(row=>row.start>now)
  const ongoing=agendaRows.filter(row=>row.start<=now)
  const next=future[0]
- const scale=3600000*Math.max(3,Math.ceil(Math.max(day.focus||0,day.meeting||0,day.rest||0)/3600000))
- for(const name of ['focus','meeting','rest']){
-  const meter=$(name+'Ring'),length=2*Math.PI*Number(meter.getAttribute('r'))
+ activities.forEach((name,i)=>{
   const value=day[name]
-  meter.style.visibility=value>0?'visible':'hidden'
-  const arc=length*(value||0)/scale+' '+length
-  meter.setAttribute('stroke-dasharray',arc)
+  drawRing($(name+'Ring'),$('rings').querySelector('.tracks').children[i],value)
   if(sheetMode==='today'){
-   const copy=$('todayRings').querySelector('.'+name)
-   copy.style.visibility=meter.style.visibility
-   copy.setAttribute('stroke-dasharray',arc)
+   drawRing($('todayRings').querySelector('.'+name),$('todayRings').querySelector('.tracks').children[i],value)
   }
   textAt(name+'Total',summaryTime(value))
- }
+ })
  textAt('dayCount',available?String(future.length):'—')
+ $('rings').setAttribute('aria-label',available?'Günün özeti, '+future.length+' toplantı kaldı':'Günün özeti')
  const note=mode==='notetaker'||mode==='paused'
  const dictating=mode==='dictation'
  $('dayStrip').dataset.mode=note||dictating?mode:callId?'teams':'day'
@@ -174,15 +230,16 @@ function dayTick(now,mode,recordTime){
  $('dayWhen').hidden=!when
  $('dayWave').hidden=!(note||dictating)
  $('schedule').hidden=note||dictating
- if(!note&&!dictating)drawDayLine(now,agendaRows)
+ if(!note&&!dictating)drawDayLine(now,schedule,day.history)
  $('dayBody').setAttribute('aria-label',title+' '+when+(note?' · Not denetimleri':callId?' · Görüşmeye dön':' · Günün özeti'))
  if(sheetMode==='today'){
   const minutes=Math.floor((day.focus+day.meeting+day.rest)/60000)
   textAt('totalTime',Number.isFinite(minutes)?Math.floor(minutes/60)+':'+two(minutes%60):'—')
   const values=$('today').querySelectorAll('.stats b')
-  ;['focus','meeting','rest'].forEach((key,i)=>{values[i].textContent=summaryTime(day[key])})
-  textAt('focusHint','Odak, sayaç ve Mac etkinliğinden tahmin edilir. Her halka '+Math.round(scale/3600000)+' saati gösterir.')
-  textAt('agendaTitle',available?(agendaRows.length?'Bugünün programı':'Bugün başka toplantı yok'):'Takvim okunamadı')
+  activities.forEach((key,i)=>{values[i].textContent=summaryTime(day[key])})
+  if(!$('hourly').hidden)hourlyBreakdown(now,day.history||[])
+  $('agendaTitle').hidden=agendaRows.length>0
+  textAt('agendaTitle',available?'Bugün başka toplantı yok':'Takvim okunamadı')
   const key=JSON.stringify(agendaRows)
   if($('agenda').dataset.rows!==key){
    $('agenda').dataset.rows=key
@@ -209,7 +266,7 @@ function showDay(){
   }
  }
  openSheet('today','Bugün · '+$('date').textContent)
- tick()
+ dayView(false)
 }
 $('rings').onclick=showDay
 $('dayBody').onclick=()=>{
