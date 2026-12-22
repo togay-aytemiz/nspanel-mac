@@ -175,14 +175,22 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     const at=clock()
     const last=source.wispr
     let status=raw?.status
-    if(status==='idle'||!['dictation','notetaker','paused'].includes(status)){
-      if(status!=='idle'&&['notetaker','paused'].includes(last?.status)&&at>=last.at&&at-last.at<4000)return last
-      sessionStart=null
-      return {status:status==='idle'?'idle':'unavailable',at}
-    }
+    const listening=raw?.mic===true
     let meta
-    try{meta=readMeeting(at)}catch{/* Wispr versions without local timing metadata */}
-    if(status==='dictation'&&raw.mic&&meta?.capturing)status='notetaker'
+    if(listening||status==='notetaker'||status==='paused'){
+      try{meta=readMeeting(at)}catch{/* Wispr versions without local timing metadata */}
+    }
+    // A live input can corroborate timing data even if the menu is unreadable.
+    const uncertain=status==='unavailable'||(status==='dictation'&&raw.menu!=='dictation')
+    if(uncertain&&listening&&meta?.capturing)status='notetaker'
+    if(!['dictation','notetaker','paused'].includes(status)){
+      const recent=last&&at>=last.at&&at-last.at<4000
+      if(recent&&status!=='idle'&&raw?.mic!==false){
+        if(last.status==='notetaker'||(!listening&&last.status==='paused'))return last
+      }
+      sessionStart=null
+      return {status:status==='idle'?'idle':'unavailable',at,...(listening?{listening:true}:{})}
+    }
     if(status==='dictation'){sessionStart=null;return {status,at}}
     const same=last?.elapsedMs!=null && (!meta || !sessionStart || meta.started===sessionStart)
     let elapsedMs=0
@@ -190,7 +198,8 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     else if(meta)elapsedMs=at-meta.started
     if(Number.isFinite(raw.elapsedMs)&&raw.elapsedMs>=0)elapsedMs=raw.elapsedMs
     sessionStart=meta?.started??(same?sessionStart:null)
-    return {status,at,elapsedMs,...(raw.status==='dictation'?{canPause:false}:{})}
+    const stopOnly=status==='notetaker'&&(raw.status!=='notetaker'||raw.menu==='bar')
+    return {status,at,elapsedMs,...(stopOnly?{canPause:false}:{})}
   }
   let idleSeconds=null, collect=null, lastSample=-Infinity
   function checkLock(){

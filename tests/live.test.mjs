@@ -86,6 +86,10 @@ test('Wispr dikte, Notetaker, duraklatma ve durdurma birbirinden bağımsızdır
  assert.equal((await poll(4100)).status,'unavailable')
  reading={status:'dictation',mic:true};meta={started:now-3000,capturing:true}
  assert.equal((await poll()).status,'notetaker')
+ reading={status:'unavailable',mic:false}
+ assert.deepEqual(await poll(),{status:'unavailable',at:now})
+ reading={status:'dictation',menu:'dictation',mic:true}
+ assert.equal((await poll()).status,'dictation')
  reading={status:'dictation',mic:true};meta=null
  assert.equal((await poll()).status,'dictation')
 })

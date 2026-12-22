@@ -19,7 +19,10 @@ for name in ["Stop", "Stop recording", "Stop dictation", "Start Notetaker", "Sto
 }
 expect(classify(ready, mic:true, dictating:false, stopButton:true).status == "notetaker")
 expect(classify(ready, mic:true, dictating:true, stopButton:true).status == "dictation")
+expect(classify(ready, mic:true, dictating:true).menu == "dictation")
 expect(classify(ready, mic:true, dictating:false).status == "dictation")
+expect(classify([], mic:true, dictating:false, stopButton:true).menu == "bar")
+expect(classify([], mic:true, dictating:false).mic == true)
 expect(classify(ready, mic:false, dictating:false, stopButton:true).status == "idle")
 expect(classify(ready, mic:nil, dictating:false, stopButton:true).status == "unavailable")
 expect(classify(["resume recording","stop recording"], mic:false, dictating:false).status == "paused")

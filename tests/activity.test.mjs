@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,readFileSync,statSync,readdirSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {createLive} from '../live.mjs'
 import {createActivity} from '../activity.mjs'
 
 const noon=+new Date(2026,11,21,12)
@@ -102,4 +103,47 @@ test('Automatic breaks exclude lock and sleep and cannot overlap an active meeti
   const day=sample(noon+135000,here)
   assert.equal(day.rest,10000)
   assert.equal(day.meeting,10000)
+})
+
+test('Ten hands-free minutes of Wispr notes without Teams never become a break',async t=>{
+  const {sample}=setup(t)
+  let now=noon,reading={status:'unavailable',mic:true},meta={started:noon,capturing:true}
+  const live=createLive({clock:()=>now,readMeeting:()=>meta,runner:async name=>{
+    if(name==='Away')return {locked:false,idleSeconds:(now-noon)/1000}
+    if(name==='Teams')return {trusted:true,active:false}
+    if(name==='Wispr')return reading
+  }})
+  t.after(live.startActivity(sample,()=>null))
+  async function poll(seconds){
+    now=noon+seconds*1000
+    return live.panelState(true)
+  }
+  for(let s=0;s<600;s+=10){
+    const {day,wispr}=await poll(s)
+    assert.equal(day.mode,'meeting')
+    assert.equal(wispr.canPause,false)
+    if(s===300){
+      meta=null
+      reading={status:'notetaker',mic:true,menu:'bar'}
+    }
+  }
+  reading={status:'unavailable',mic:false}
+  assert.deepEqual((await poll(600)).day,{meeting:600000,rest:0,focus:0,mode:'rest',elapsed:0})
+  assert.equal((await poll(610)).day.rest,10000)
+
+  // Unidentified input protects work time without inventing a recording.
+  reading={status:'unavailable',mic:true}
+  const unknown=await poll(620)
+  assert.equal(unknown.wispr.status,'unavailable')
+  assert.equal(unknown.day.mode,'focus')
+  reading={status:'idle',mic:false}
+  assert.deepEqual((await poll(630)).day,{meeting:600000,rest:20000,focus:10000,mode:'rest',elapsed:0})
+})
+
+test('Active dictation overrides a manual break only while listening',t=>{
+  const {sample}=setup(t)
+  const timer={kind:'break',end:noon+60000}
+  const dictation={...away,wispr:{status:'dictation'}}
+  assert.equal(sample(noon,dictation,timer).mode,'focus')
+  assert.deepEqual(sample(noon+10000,here,timer),{meeting:0,rest:0,focus:10000,mode:'rest',elapsed:0})
 })

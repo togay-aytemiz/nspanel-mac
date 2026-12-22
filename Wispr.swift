@@ -83,7 +83,7 @@ func meetingStopButton(_ node: AXUIElement) -> Bool {
           attr(node,"AXHidden") as Bool? != true else { return false }
     return (meetingStopLabel(attr(node,"AXDescription") ?? "") || meetingStopLabel(title(node))) && pressable(node)
 }
-func stopButton() -> AXUIElement? {
+func stopButton(timeout: TimeInterval = 0.75) -> AXUIElement? {
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
     guard apps.count == 1 else { return nil }
     let root = AXUIElementCreateApplication(apps[0].processIdentifier)
@@ -95,7 +95,7 @@ func stopButton() -> AXUIElement? {
         return size.width
     }
     let containers: Set<String> = ["AXWindow","AXGroup","AXWebArea","AXScrollArea","AXSplitGroup","AXTabGroup","AXToolbar","AXUnknown"]
-    let deadline = ProcessInfo.processInfo.systemUptime + 0.75
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
     var remaining = 550
     func find(_ node: AXUIElement, depth: Int) -> AXUIElement? {
         guard depth < 32, remaining > 0, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
@@ -203,19 +203,24 @@ func classify(_ labels: Set<String>, mic: Bool?, dictating: Bool, stopButton: Bo
     let ready = labels.contains("start notetaker")
     let menu = ready ? "ready" : "unknown"
     if dictating || (ready && mic == true) {
-        return Snapshot(status: "dictation", mic: mic, menu: menu)
+        return Snapshot(status: "dictation", mic: mic, menu: dictating ? "dictation" : menu)
     }
     return Snapshot(status: ready && mic == false ? "idle" : "unavailable", mic: mic, menu: menu)
 }
 
 func status(controls: Bool) -> Snapshot {
-    guard AXIsProcessTrusted(), !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty else {
+    guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty else {
         return Snapshot(status: "unavailable", mic: nil, menu: "unknown")
+    }
+    guard AXIsProcessTrusted() else {
+        return Snapshot(status: "unavailable", mic: controls ? nil : wisprInput(), menu: "unknown")
     }
     let dictating = explicitDictation()
     let labels = Set(items().filter(pressable).map { title($0).lowercased() })
     let mic = wisprInput()
-    let button = controls && mic == true && !dictating && !hasRecorderControls(Array(labels)) && stopButton() != nil
+    // Some versions expose the recording only on the floating bar. Bound routine scans.
+    let button = mic == true && !dictating && !hasRecorderControls(Array(labels))
+        && stopButton(timeout: controls ? 0.75 : 0.20) != nil
     return classify(labels, mic:mic, dictating:dictating, stopButton:button)
 }
 

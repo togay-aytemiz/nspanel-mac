@@ -9,9 +9,9 @@ function observation(now,info,timer){
   if(info?.locked!==false)return {mode:'idle',locked:true}
   const status=info.wispr?.status
   if(info.teams?.active===true||status==='notetaker')return {mode:'meeting'}
+  if(status==='dictation'||info.wispr?.listening===true)return {mode:'focus',autoUntil:Infinity}
   const idle=info.idleSeconds
-  const autoUntil=status==='dictation'?Infinity:
-    Number.isFinite(idle)&&idle>=0?now+idleLimit-Math.round(idle*1000):null
+  const autoUntil=Number.isFinite(idle)&&idle>=0?now+idleLimit-Math.round(idle*1000):null
   if(timer?.end>now&&['break','focus'].includes(timer.kind)){
     return {mode:timer.kind==='break'?'rest':'focus',end:timer.end,autoUntil}
   }
