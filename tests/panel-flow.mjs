@@ -75,7 +75,7 @@ try{
     })
   })
   assert.deepEqual(laps,[[0,.18],[25,.18],[75,.18],[100,.18],[25,.52],[100,.52],[25,.52]])
-  // A fixed workday, even for events crossing the edges and outside work hours.
+  // Scheduled events alone do not extend the workday.
   const line=await p.evaluate(()=>{
     const at=(h,m=0)=>+new Date(2026,11,18,h,m)
     const rows=[[7,8],[8,10],[13,14],[18,20],[20,21]].map(([a,b])=>({start:at(a),end:at(b)}))
@@ -91,6 +91,34 @@ try{
   assert.deepEqual(line.points,[null,'0%','50%','100%',null])
   assert.deepEqual(line.blocks,[['0%','10%'],['40%','10%'],['90%','10%']])
   assert.deepEqual(line.labels,['09','11','13','15','17','19'])
+  for(const size of [320,480]){
+    await p.setViewportSize({width:size,height:size})
+    const overtime=await p.evaluate(()=>{
+      const at=(h,m=0)=>+new Date(2026,11,18,h,m)
+      const work={start:at(18,50),end:at(19),mode:'focus'}
+      const history=[work],ends=[]
+      for(let h=19;h<=23;h++){
+        const now=at(h,15)
+        history.push({start:at(h),end:now,mode:h%2?'focus':'meeting'})
+        drawDayLine(now,[{start:at(19),end:at(19,30)}],history)
+        const labels=Array.from(document.querySelectorAll('#hours span'))
+        const boxes=labels.map(el=>el.getBoundingClientRect())
+        if(boxes.some((r,i)=>i&&boxes[i-1].right>=r.left))throw Error('Overlapping hours')
+        if(document.querySelector('#rail em').hidden)throw Error('Missing current time')
+        ends.push(labels[labels.length-1].textContent)
+      }
+      hourlyBreakdown(at(23,15),history)
+      const final=Array.from(document.querySelectorAll('#hourRows tr:last-child>*'),el=>el.textContent)
+      const rest={start:at(19),end:at(21),mode:'rest'}
+      drawDayLine(at(21),[],[work,rest])
+      const noWork=document.querySelector('#hours span:last-child').textContent
+      drawDayLine(at(21),[],[history[1],{...rest,start:at(19,15)}])
+      const retained=document.querySelector('#hours span:last-child').textContent
+      drawDayLine(at(24),[],history)
+      return {ends,final,noWork,retained,reset:document.querySelector('#hours span:last-child').textContent}
+    })
+    assert.deepEqual(overtime,{ends:['20','21','22','23','24'],final:['23–24','15 dk','—','—'],noWork:'19',retained:'20',reset:'19'})
+  }
   await sync()
   for(const size of [320,480]){
     await p.setViewportSize({width:size,height:size})

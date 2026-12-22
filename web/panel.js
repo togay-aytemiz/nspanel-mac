@@ -100,13 +100,21 @@ function textAt(id,value){
  if(el.textContent!==value)el.textContent=value
 }
 const hourMs=3600000,lap=4*hourMs,activities=['focus','meeting','rest']
-function workStart(now){
- return new Date(now).setHours(9,0,0,0)
+function workWindow(now,history){
+ const from=new Date(now).setHours(9,0,0,0)
+ // Only measured work extends the strip. A later break keeps the last endpoint.
+ let hours=10
+ for(const r of history){
+  if(r.mode!=='focus'&&r.mode!=='meeting')continue
+  const end=Math.min(r.end,now)
+  if(end>r.start)hours=Math.max(hours,Math.ceil((end-from)/hourMs))
+ }
+ return {from,hours:Math.min(hours,15)}
 }
 function drawDayLine(now,rows,history=[]){
- const from=workStart(now),span=10*hourMs
+ const {from,hours}=workWindow(now,history),span=hours*hourMs
  // Quantize only the redraw key. Durations below use the actual measured boundaries.
- const key=[from,Math.floor(now/60000),rows.map(r=>[r.start,r.end,now>=r.start,now>=r.end]),
+ const key=[from,hours,Math.floor(now/60000),rows.map(r=>[r.start,r.end,now>=r.start,now>=r.end]),
   history.map(r=>[r.start,r.mode,Math.floor(r.end/60000)])].join('|')
  const rail=$('rail')
  if(timelineKey!==key){
@@ -133,11 +141,15 @@ function drawDayLine(now,rows,history=[]){
   block('b','elapsed',from,now)
   for(const r of history)block('b',r.mode,r.start,Math.min(now,r.end))
   rail.appendChild(document.createElement('em'))
-  for(let hour=9;hour<=19;hour+=2){
+  // Leave room for the final label when the span is an odd number of hours.
+  const ticks=[]
+  for(let i=0;i<=hours-2;i+=2)ticks.push(i)
+  ticks.push(hours)
+  for(const i of ticks){
    const mark=document.createElement('span')
-   mark.textContent=two(hour)
-   mark.style.left=(10*(hour-9))+'%'
-   if(from+(hour-9)*hourMs<now)mark.className='past'
+   mark.textContent=two(9+i)
+   mark.style.left=(100*i/hours)+'%'
+   if(from+i*hourMs<now)mark.className='past'
    $('hours').appendChild(mark)
   }
  }
@@ -146,8 +158,8 @@ function drawDayLine(now,rows,history=[]){
  if(!marker.hidden)marker.style.left=((now-from)*100/span)+'%'
 }
 function hourlyBreakdown(now,history){
- const from=workStart(now),rows=[]
- for(let i=0;i<10;i++){
+ const {from,hours}=workWindow(now,history),rows=[]
+ for(let i=0;i<hours;i++){
   const start=from+i*hourMs,end=Math.min(now,start+hourMs)
   if(start>=end)break
   const totals={focus:0,meeting:0,rest:0}
