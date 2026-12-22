@@ -233,12 +233,12 @@ button:focus,button:active{outline:none}
 #rail i.current{background:#f0d3ff;z-index:2}
 #rail i.next{background:#d5b5ff;z-index:1}
 #rail:before{content:"";position:absolute;top:45%;bottom:0;left:0;right:0;background:#30323f;border-top:.35vmin solid black;border-radius:0 0 .5vmin .5vmin;z-index:2}
-#rail b{z-index:3;top:55%;min-width:1vmin}
+#rail b{z-index:3;top:55%;min-width:1.3vmin}
 #rail b.elapsed{background:#242635;min-width:0}
 #rail b.focus{background:#63cda9}
 #rail b.meeting{background:#b49aef}
 #rail b.rest{background:#efa568}
-#rail em{z-index:4;width:.65vmin;top:-.75vmin;bottom:54%;transform:translateX(-50%);background:#70f5c5;box-shadow:0 0 0 1px #10241f;border-radius:.5vmin}
+#rail em{z-index:4;width:.65vmin;top:-.6vmin;bottom:-.6vmin;transform:translateX(-50%);background:#ff4048;box-shadow:0 0 0 1px #28080e;border-radius:.5vmin}
 #hours{display:block;position:relative;height:3.4vmin;font-weight:550;color:#e3e4f5;font-size:2.85vmin;margin-top:.85vmin;font-variant-numeric:tabular-nums}
 #hours .past{color:#8b8b9e}
 #hours span{position:absolute;top:0;transform:translateX(-50%)}

@@ -133,9 +133,13 @@ try{
       const now=Date.now()+offset
       drawDayLine(now,[],[{start:now-10000,end:now,mode:'focus'}])
       const box=document.querySelector('#rail b.focus').getBoundingClientRect()
-      const marker=document.querySelector('#rail em').getBoundingClientRect()
-      return box.width>=3&&box.height>=4&&box.top>=marker.bottom
-    }),'A tiny measured interval stays visible below the clock marker')
+      const rail=document.querySelector('#rail').getBoundingClientRect()
+      const line=document.querySelector('#rail em'),marker=line.getBoundingClientRect()
+      return getComputedStyle(line).backgroundColor==='rgb(255, 64, 72)'&&
+        marker.top<=rail.top&&marker.bottom>=rail.bottom&&
+        marker.bottom<document.querySelector('#hours').getBoundingClientRect().top&&
+        box.height>=4&&marker.left-box.left>=3
+    }),'The red clock marker spans both rows and leaves short intervals visible')
   }
   await sync()
   await tap('#rings');await show('#today')
