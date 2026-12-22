@@ -11,9 +11,11 @@ func attribute<T>(_ element: AXUIElement, _ key: String) -> T? {
     return value as? T
 }
 
-func children(_ element: AXUIElement, limit: Int) -> [AXUIElement] {
+func children(_ element: AXUIElement, limit: Int, onFailure: () -> Void = {}) -> [AXUIElement] {
     var values: CFArray?
-    guard AXUIElementCopyAttributeValues(element, "AXChildren" as CFString, 0, limit, &values) == .success else { return [] }
+    let status = AXUIElementCopyAttributeValues(element, "AXChildren" as CFString, 0, limit, &values)
+    if status == .cannotComplete || status == .invalidUIElement { onFailure() }
+    guard status == .success else { return [] }
     return values as? [AXUIElement] ?? []
 }
 
@@ -179,13 +181,15 @@ func selectMeeting(_ matches: [(meeting: Meeting, monitor: Bool)],
     return preferred.controls.count >= other.controls.count ? preferred : other
 }
 
-func currentMeeting(command: String? = nil) -> Meeting? {
+func currentMeeting(command: String? = nil) -> (meeting: Meeting?, scan: String) {
     let instances = NSRunningApplication.runningApplications(withBundleIdentifier: teamsID)
-    guard instances.count == 1 else { return nil }
+    if instances.isEmpty { return (nil, "closed") }
+    guard instances.count == 1 else { return (nil, "unknown") }
     let root = AXUIElementCreateApplication(instances[0].processIdentifier)
-    guard let windows: [AXUIElement] = attribute(root, "AXWindows"), windows.count <= 10 else { return nil }
+    guard let windows: [AXUIElement] = attribute(root, "AXWindows"), windows.count <= 10 else { return (nil, "unknown") }
     let deadline = ProcessInfo.processInfo.systemUptime + 0.95
     var found = [(meeting: Meeting, monitor: Bool)]()
+    var partial = false
     let skip = Set(["AXStaticText", "AXTextArea", "AXTextField", "AXImage", "AXLink", "AXHeading",
                     "AXOutline", "AXTable", "AXList", "AXRow", "AXMenu", "AXScrollBar", "AXSlider"])
     for window in windows {
@@ -195,10 +199,11 @@ func currentMeeting(command: String? = nil) -> Meeting? {
         var index = 0
         var candidates = [Button]()
         while index < queue.count {
-            if ProcessInfo.processInfo.systemUptime >= deadline { return nil }
+            if ProcessInfo.processInfo.systemUptime >= deadline { return (nil, "unknown") }
             let (node, depth) = queue[index]
             index += 1
-            guard let role: String = attribute(node, "AXRole"), !skip.contains(role) else { continue }
+            guard let role: String = attribute(node, "AXRole") else { partial = true; continue }
+            if skip.contains(role) { continue }
             if dialog && !monitor && role == "AXGroup" {
                 let id: String = attribute(node, "AXDOMIdentifier") ?? attribute(node, "AXIdentifier") ?? ""
                 monitor = monitorMarker(id)
@@ -209,17 +214,25 @@ func currentMeeting(command: String? = nil) -> Meeting? {
                 continue
             }
             if depth < 28 && queue.count < 1400 && role != "AXButton" {
-                for child in children(node, limit: min(90, 1400 - queue.count)) {
+                for child in children(node, limit: min(90, 1400 - queue.count), onFailure: { partial = true }) {
                     queue.append((child, depth + 1))
                 }
             }
         }
+        if monitor || candidates.contains(where: { $0.kind == .leave || $0.kind == .mic }) {
+            partial = true
+        }
         if let meeting = Meeting(candidates) {
             found.append((meeting, monitor))
-            if found.count > 2 { return nil }
+            if found.count > 2 { return (nil, "unknown") }
         }
     }
-    return selectMeeting(found, background: !instances[0].isActive, command: command)
+    // Only a completed scan without call markers is evidence of a call ending.
+    // An inconclusive scan never authorizes a button press.
+    if let meeting = selectMeeting(found, background: !instances[0].isActive, command: command) {
+        return (meeting, "active")
+    }
+    return (nil, partial ? "unknown" : "absent")
 }
 
 func respond(_ data: [String: Any]) {
@@ -232,8 +245,8 @@ let args = CommandLine.arguments.dropFirst()
 let trusted = AXIsProcessTrusted()
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.075)
 if args.isEmpty {
-    let meeting = trusted ? currentMeeting() : nil
-    respond(["trusted": trusted, "badge": (trusted ? dockBadge() : nil) as Any,
+    let (meeting, scan) = trusted ? currentMeeting() : (nil, "unknown")
+    respond(["trusted": trusted, "scan": scan, "badge": (trusted ? dockBadge() : nil) as Any,
              "active": meeting != nil, "muted": meeting?.buttons[.mic]?.state as Any,
              "camera": meeting?.buttons[.camera]?.state as Any,
              "sharing": meeting?.buttons[.share]?.state as Any, "controls": meeting?.controls ?? []])
@@ -241,7 +254,7 @@ if args.isEmpty {
     respond(["ok": false, "error": "Geçersiz Teams işlemi."])
 } else if !trusted {
     respond(["ok": false, "error": "Mac’te Erişilebilirlik izni gerekli."])
-} else if let meeting = currentMeeting(command: args.first) {
+} else if let meeting = currentMeeting(command: args.first).meeting {
     if meeting.press(args.first!) {
         respond(["ok": true])
     } else {

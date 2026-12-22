@@ -412,17 +412,22 @@ function tick(){
  }
  if(!sheetMode&&$('style').hidden&&$('meeting').hidden&&!s&&timer.end&&Number(localStorage.closedTimer)!==timer.end&&$('timer').hidden)showTimer(true)
 }
-let sequence=0,pollStarted=0
+let sequence=0,lastCallRead=0
 async function sync(force=false){
- if(polling&&!force&&Date.now()-pollStarted<4000)return
- pollStarted=Date.now()
+ if(polling&&!force)return
+ const pollStarted=Date.now()
+ let timeout
  const request=++sequence
  polling=true
  try{
-  const state=await api('state?rev='+revision)
+  const state=await Promise.race([
+   api('state?rev='+revision),
+   new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Yanıt gecikti.')),4000)})
+  ])
   if(request!==sequence)return
   if(Date.now()-pollStarted>=4000)throw Error('Yanıt gecikti.')
   offset=state.now-Date.now()
+  if(callId&&(!state.live||state.live.locked===null))throw Error('Durum okunamadı.')
   setLocked(state.live&&state.live.locked)
   if(macLocked){tick();return}
   if(state.config){closeSheet();render(state.config)}
@@ -437,12 +442,17 @@ async function sync(force=false){
   online=false;closeSheet();canReturn=false
   if(macLocked&&e.status!==401)return
   setLocked(false)
+  if(callId&&e.status!==401&&Date.now()-lastCallRead<15000){
+   // Preserve the selected screen during a brief Wi-Fi interruption.
+   updateLive({teams:{active:true,session:callId,controls:[]}})
+   return
+  }
   if(callId)leaveCallView()
   updateLive(null)
   if(e.status===401){
    revision=0;timer=null;$('deck').hidden=$('timer').hidden=$('style').hidden=true;$('pair').hidden=false
   }else toast('Mac’e bağlanılamadı. Bağlantı yeniden deneniyor.',3000,'error')
- }finally{if(request===sequence)polling=false}
+ }finally{clearTimeout(timeout);if(request===sequence)polling=false}
 }
 async function run(slot,fromCall=false,minutes){
  if(macLocked||running||(!fromCall&&!$('meeting').hidden)||Date.now()<guardUntil)return
@@ -700,6 +710,7 @@ function updateLive(data){
   m.title=song?[track.title,track.artist].filter(Boolean).join(' · '):''
  }
  if(teams.active&&teams.session){
+  if(online)lastCallRead=Date.now()
   if(teams.session!==callId){
    callId=teams.session
    openCall()
@@ -729,7 +740,10 @@ function leaveCallView(keep=false){
 }
 function updateControls(){
  const t=live.teams
- $('callStatus').textContent=t.controls.length?'Toplantı sürüyor':'Denetimler bekleniyor'
+ if(!t.controls.length){
+  confirming=null;$('confirmCall').hidden=true
+ }
+ $('callStatus').textContent=!online?'Bağlanıyor…':t.controls.length?'Toplantı sürüyor':'Denetimler bekleniyor'
  const values={mic:t.muted==null?null:!t.muted,camera:t.camera,share:t.sharing}
  for(const k of ['mic','camera','share','leave']){
   const b=$(k),available=t.controls.includes(k),on=values[k]

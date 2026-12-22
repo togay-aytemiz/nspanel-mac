@@ -93,7 +93,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     codex:{state:'idle',count:0,at:null}})
   let snapshot=blank()
   const next={},pending={}
-  let epoch=0,lastSeen=0,inAction=false,lastAction=-Infinity
+  let lastSeen=0,absentScans=0,leftSession=null,inAction=false,lastAction=-Infinity
   function update(key,interval,read,fallback){
     if(pending[key]||clock()<(next[key]||0))return
     const job=Promise.resolve().then(read).catch(()=>fallback).then(value=>{
@@ -108,27 +108,34 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     const source=snapshot
     const prior=source.teams
     async function read(){
-      try{return teamsState(await native('Teams',[]))}catch{return null}
+      try{return await native('Teams',[])}catch{return null}
     }
-    const recent=()=>prior.active&&clock()-lastSeen<4500
-    let info=await read()
+    const waiting=()=>prior.active&&leftSession!==prior.session&&clock()-lastSeen<20000
+    let raw=await read()
     if(source!==snapshot)return
-    // Teams can replace its toolbar while switching apps. Retry a missing
-    // observation once, without repeating any command or a permission denial.
-    if(recent()&&(!info||(info.trusted&&!info.active))){
+    // A retry within the same poll is never a second vote for ending a call.
+    if(waiting()&&!raw?.active&&raw?.scan!=='closed'&&raw?.trusted!==false){
       await new Promise(resolve=>setTimeout(resolve,150))
       if(source!==snapshot)return
-      info=await read()
+      raw=await read()
       if(source!==snapshot)return
     }
-    if(info?.active){
-      if(!prior.active)epoch=randomUUID()
+    const info=teamsState(raw)
+    if(info.active){
+      // The old toolbar may still be visible immediately after a successful Leave.
+      if(prior.active&&prior.session===leftSession&&clock()-lastAction<4500)return {...prior,controls:[]}
+      info.session=waiting()?prior.session:randomUUID()
       lastSeen=clock()
-      info.session=epoch
-    }else if(recent()&&(!info||info.trusted)){
-      return {...prior,controls:[]}
+      absentScans=0
+      leftSession=null
+    }else if(waiting()&&raw?.scan!=='closed'&&raw?.trusted!==false){
+      // An AX timeout, partial toolbar or conflicting windows cannot confirm an end.
+      absentScans=raw?.scan==='absent'&&raw.trusted?absentScans+1:0
+      if(absentScans<3||clock()-lastSeen<4500){
+        return {...prior,controls:[],muted:null,camera:null,sharing:null}
+      }
     }
-    return info||{...noCall}
+    return info
   }
   let prepareAfter=0
   async function readCalendar(){
@@ -192,7 +199,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
         for(const key of Object.keys(next))if(key!=='locked')delete next[key]
         snapshot={...blank(),locked}
         sessionStart=null
-        lastSeen=0
+        lastSeen=0;absentScans=0;leftSession=null
       }
       return locked
     },null)
@@ -251,7 +258,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
   async function control({command,session,confirmed}){
     if(!commands.includes(command))throw Error('Bu toplantı işlemi tanımlı değil.')
     const info=snapshot.teams
-    if(!info.active||!session||session!==info.session||clock()-lastSeen>6500)
+    if(!info.active||!session||session===leftSession||session!==info.session||clock()-lastSeen>6500)
       throw Error('Toplantı durumu değişti. Tekrar kontrol et.')
     if(inAction||clock()-lastAction<800)throw Error('Biraz bekleyip tekrar dene.')
     if(!info.controls.includes(command==='stopShare'?'share':command))
@@ -263,6 +270,7 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     try{
       const result=await native('Teams',[command])
       if(!result.ok)throw Error(result.error||'Teams işlemi uygulanamadı.')
+      if(command==='leave')leftSession=session
       return {ok:true}
     }finally{
       inAction=false;next.teams=0

@@ -253,7 +253,8 @@ test('Teams pencere değişiminde tek kopma kumandayı kapatmaz, eski komutlar �
   assert.equal(restored.session,session)
   assert.ok(restored.controls.includes('mic'))
   available=false
-  assert.equal((await poll(5000)).active,false)
+  assert.equal((await poll(5000)).session,session)
+  assert.equal((await poll(15000)).active,false)
   assert.equal(actions,0)
 })
 
@@ -287,7 +288,7 @@ test('Takvim hazırlığı kilit, görüşme, uygun olmayan görünüm ve yenide
   const live=createLive({clock:()=>now,readMusic:async()=>({}),readCode:async()=>({}),
     runner:async(name,args)=>{
       if(name==='Away')return {locked}
-      if(name==='Teams')return {trusted:true,active}
+      if(name==='Teams')return {trusted:true,active,scan:active?'active':'absent'}
       if(name!=='Outlook')return {}
       if(args[0]==='--prepare')attempts++
       return {status,canPrepare,meetings:[]}
@@ -303,9 +304,47 @@ test('Takvim hazırlığı kilit, görüşme, uygun olmayan görünüm ve yenide
   await poll();await poll()
   assert.equal(attempts,0)
   active=false
-  await poll();await poll()
+  await poll();await poll();await poll()
   assert.equal(attempts,1)
   now+=300000
   await poll()
   assert.equal(attempts,2)
+})
+
+test('Teams eksik tarama ve art arda iki boş okumada açık kalır, gerçek bitişte kapanır',async()=>{
+  let now=100000,scan='active',actions=0
+  const live=createLive({clock:()=>now,readMusic:async()=>({}),readCode:async()=>({}),
+    runner:async(name,args)=>{
+      if(name==='Away')return {locked:false}
+      if(name!=='Teams')return {}
+      if(args.length){actions++;return {ok:true}}
+      if(scan==='timeout')throw Error('timeout')
+      return {trusted:true,active:scan==='active',scan,controls:['mic','leave'],muted:true}
+    }})
+  async function poll(next,delta=2400){
+    now+=delta;scan=next
+    await live.panelState();await live.settled()
+    return live.state().teams
+  }
+  const {session}=await poll('active')
+  for(const status of ['absent','absent','unknown','timeout','unknown']){
+    const gap=await poll(status)
+    assert.equal(gap.session,session)
+    assert.equal(gap.active,true)
+    assert.deepEqual(gap.controls,[])
+    await assert.rejects(live.control({session,command:'mic'}))
+  }
+  assert.equal(actions,0)
+  const restored=await poll('active')
+  assert.equal(restored.session,session)
+  assert.ok(restored.controls.includes('mic'))
+  assert.equal((await poll('absent',6000)).session,session)
+  assert.equal((await poll('absent')).session,session)
+  assert.equal((await poll('absent')).active,false)
+  const fresh=await poll('active')
+  assert.notEqual(fresh.session,session)
+  assert.notEqual((await poll('active',21000)).session,fresh.session)
+  await assert.rejects(live.control({session:fresh.session,command:'mic'}))
+  assert.equal((await poll('closed')).active,false)
+  assert.equal((await poll('unknown')).active,false)
 })
