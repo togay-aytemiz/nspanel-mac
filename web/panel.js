@@ -101,8 +101,8 @@ function textAt(id,value){
 }
 function drawDayLine(now,rows){
  const start=new Date(now)
- start.setHours(Math.min(20,start.getHours()),0,0,0)
- const from=start.getTime(),span=4*3600000
+ const first=9,last=19
+ const from=start.setHours(first,0,0,0),span=start.setHours(last,0,0,0)-from
  const key=from+'|'+rows.map(r=>r.start+'-'+r.end).join()
  if(timelineKey!==key){
   timelineKey=key
@@ -116,12 +116,16 @@ function drawDayLine(now,rows){
    rail.appendChild(block)
   }
   rail.appendChild(document.createElement('em'))
-  for(let i=0;i<=4;i++){
+  for(let hour=first;hour<=last;hour+=2){
    const mark=document.createElement('span')
-   mark.textContent=two(new Date(from+i*3600000).getHours());$('hours').appendChild(mark)
+   mark.textContent=two(hour)
+   mark.style.left=(100*(hour-first)/(last-first))+'%'
+   $('hours').appendChild(mark)
   }
  }
- $('rail').lastChild.style.left=Math.max(0,Math.min(100,(now-from)*100/span))+'%'
+ const marker=$('rail').lastChild
+ marker.hidden=now<from||now>from+span
+ if(!marker.hidden)marker.style.left=((now-from)*100/span)+'%'
 }
 function dayTick(now,mode,recordTime){
  const day=live&&live.day||{},cal=live&&live.calendar||{}

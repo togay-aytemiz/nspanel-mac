@@ -59,6 +59,30 @@ try{
   assert.equal(await p.locator('#dayTitle').innerText(),'Ürün toplantısı')
   assert.equal(await p.locator('#dayCount').innerText(),'2')
   assert.equal(await p.locator('#focusTotal').innerText(),'2s 15d')
+  // A fixed workday, even for events crossing the edges and outside work hours.
+  const line=await p.evaluate(()=>{
+    const at=(h,m=0)=>+new Date(2026,11,18,h,m)
+    const rows=[[7,8],[8,10],[13,14],[18,20],[20,21]].map(([a,b])=>({start:at(a),end:at(b)}))
+    const points=[at(8,59),at(9),at(14),at(19),at(19,1)].map(time=>{
+      drawDayLine(time,rows)
+      const marker=document.querySelector('#rail em')
+      return marker.hidden?null:marker.style.left
+    })
+    const blocks=Array.from(document.querySelectorAll('#rail i'),el=>[el.style.left,el.style.width])
+    const labels=Array.from(document.querySelectorAll('#hours span'),el=>el.textContent)
+    return {points,blocks,labels}
+  })
+  assert.deepEqual(line.points,[null,'0%','50%','100%',null])
+  assert.deepEqual(line.blocks,[['0%','10%'],['40%','10%'],['90%','10%']])
+  assert.deepEqual(line.labels,['09','11','13','15','17','19'])
+  await sync()
+  for(const size of [320,480]){
+    await p.setViewportSize({width:size,height:size})
+    assert.ok(await p.evaluate(()=>{
+      const hours=Array.from(document.querySelectorAll('#hours span'),el=>el.getBoundingClientRect())
+      return hours.every((r,i)=>r.width>0&&(!i||hours[i-1].right<r.left))
+    }),'hours must stay apart')
+  }
   await tap('#rings');await show('#today')
   assert.equal(await p.locator('#agenda>div').count(),2)
   await tap('#closeSheet')
@@ -214,15 +238,18 @@ try{
    const ok=await p.evaluate(()=>Array.from(document.querySelectorAll('#deck header,#keys button,#joinText')).every(x=>x.scrollWidth<=x.clientWidth+1))
    assert.ok(ok,'overflow at '+size)
   }
-  // Simulate a WebView that cannot evaluate prefers-reduced-motion.
+  // Simulate a WebView that lacks motion queries and alpha-hex color support.
   await p.emulateMedia({reducedMotion:'no-preference'})
   await p.route('**/panel.css*',async route=>{
    const response=await route.fetch()
-   await route.fulfill({response,body:(await response.text()).replaceAll('prefers-reduced-motion','unknown-motion')})
+   await route.fulfill({response,body:(await response.text()).replaceAll('prefers-reduced-motion','unknown-motion')
+     .replace(/#[0-9a-f]{8}\b/gi,'unsupported-color')})
   })
   info.wispr={status:'notetaker',elapsedMs:120000}
   await p.goto(origin+'/panel')
   await show('#dayWave')
+  const stripColor=()=>p.locator('#dayStrip').evaluate(el=>getComputedStyle(el).backgroundColor)
+  assert.equal(await stripColor(),'rgb(0, 0, 0)')
   const bars=selector=>p.locator(selector+' i').evaluateAll(list=>list.map(i=>i.getBoundingClientRect().height))
   const stripWave=await bars('#dayWave')
   await p.waitForTimeout(320)
@@ -232,6 +259,8 @@ try{
   await p.waitForTimeout(320)
   assert.notDeepEqual(await bars('#wave'),wave,'note wave should move on legacy WebViews')
   info.wispr.status='paused';await sync()
+  assert.equal(await stripColor(),'rgb(0, 0, 0)')
+  assert.equal(await p.locator('#rail').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(72, 73, 90)')
   const flat=await bars('#wave')
   await p.waitForTimeout(250)
   assert.deepEqual(await bars('#wave'),flat)
