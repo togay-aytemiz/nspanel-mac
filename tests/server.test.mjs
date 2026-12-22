@@ -490,3 +490,25 @@ test('Katıl, başladıktan beş dakika sonra da geçerli ve tam bitişte kapan�
   assert.equal((await join()).status,409)
   assert.equal(actions.filter(x=>x.type==='join').length,1)
 })
+
+test('Haftalık özet sadece istenince, yetkili ve kilidi açık oturumda döner',async t=>{
+  let now=+new Date(2026,11,22,12),locked=false
+  const live=createLive({clock:()=>now,readMusic:async()=>({}),readCode:async()=>({}),runner:async name=>
+    name==='Away'?{locked,idleSeconds:0}:{}})
+  const {panel,editor}=await fixture(t,{live,now:()=>now})
+  const url='/api/state?week=0'
+  assert.equal((await panel(url)).status,401)
+  await panel('/api/pair',(await editor('/api/pin',{})).data)
+  assert.equal((await panel('/api/state')).data.week,undefined)
+  now+=10000
+  const {data}=await panel(url)
+  assert.equal(data.week.start,'2026-12-21')
+  assert.equal(data.week.today,'2026-12-22')
+  assert.deepEqual(data.week.days,[{day:'2026-12-22',focus:10000,meeting:0,rest:0}])
+  assert.deepEqual((await panel('/api/state?week=1')).data.week.days,[])
+  for(const bad of ['-1','52','1.2','null',''])assert.equal((await panel('/api/state?week='+bad)).status,400)
+  for(locked of [true,null]){
+    now+=10000
+    assert.equal((await panel(url)).data.week,undefined)
+  }
+})

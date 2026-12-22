@@ -1,6 +1,8 @@
 # Yerel panel durumu ve eşleşme bilgileri
 panel.json
 panel.json.tmp
+activity.json
+activity.json.*.tmp
 .env
 .env.*
 *.log

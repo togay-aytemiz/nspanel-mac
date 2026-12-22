@@ -70,7 +70,7 @@ test('No extrapolation on lock, missing console, sleep or restart. Only totals a
   assert.deepEqual(readdirSync(dir),['activity.json'])
   assert.equal(statSync(file).mode&0o777,0o600)
   const history=[span('focus',0,10)]
-  assert.deepEqual(JSON.parse(readFileSync(file)),{day:new Date(noon).setHours(0,0,0,0),focus:10000,meeting:0,rest:0,history})
+  assert.deepEqual(JSON.parse(readFileSync(file)),{day:'2026-12-21',focus:10000,meeting:0,rest:0,history})
   const resumed=createActivity(dir)
   assert.deepEqual(resumed(noon+200000,here),{focus:10000,meeting:0,rest:0,mode:'focus',elapsed:0,history})
   assert.deepEqual(resumed(noon+210000,here).history,[...history,span('focus',200,210)])
@@ -196,4 +196,94 @@ test('Rapid transitions bound the history payload without reducing daily totals'
   assert.equal(result.focus,522000)
   assert.equal(result.rest,512000)
   assert.deepEqual(result.history,[...history.slice(1),span('focus',0,10)])
+})
+
+const localDay=offset=>+new Date(2026,11,21+offset)
+const daily=(day,focus=0,meeting=0,rest=0)=>({day,focus,meeting,rest})
+
+test('Weekly snapshots count only measured days, stay isolated and survive an overnight restart',t=>{
+  const {dir,sample}=setup(t)
+  const monday=localDay(0),tuesday=localDay(1)
+  assert.equal(sample.week(),null)
+  sample(noon,here)
+  assert.deepEqual(sample.week(),{offset:0,start:monday,days:[],older:false})
+  sample(noon+10000,{...here,teams:{active:true}})
+  sample(noon+30000,away)
+  sample(noon+45000,away)
+  const before=sample.week()
+  assert.deepEqual(before.days,[daily(monday,10000,20000,15000)])
+  const resumed=createActivity(dir)
+  assert.deepEqual(resumed(tuesday+3000,here).history,[])
+  resumed(tuesday+13000,here)
+  const week=resumed.week(0)
+  assert.deepEqual(week.days,[...before.days,daily(tuesday,10000)])
+  const data=JSON.parse(readFileSync(join(dir,'activity.json')))
+  assert.deepEqual(data.archive,[{...before.days[0],day:'2026-12-21'}])
+  week.days[0].meeting=0
+  week.days[1].focus=0
+  assert.deepEqual(resumed.week().days,[...before.days,daily(tuesday,10000)])
+  resumed(localDay(2),{locked:true})
+  resumed(localDay(3),{locked:null})
+  assert.deepEqual(resumed.week().days,[...before.days,daily(tuesday,10000)])
+})
+
+test('Sunday to Monday splits live input at midnight, keeping separate weekly totals',t=>{
+  const {sample,dir}=setup(t)
+  const monday=localDay(0)
+  sample(monday-10000,away)
+  sample(monday+10000,{...here,idleSeconds:4})
+  const thisWeek={offset:0,start:monday,days:[daily(monday,4000,0,6000)],older:true}
+  const lastWeek={offset:1,start:localDay(-7),days:[daily(localDay(-1),0,0,10000)],older:false}
+  assert.deepEqual(sample.week(),thisWeek)
+  assert.deepEqual(sample.week(1),lastWeek)
+  const resumed=createActivity(dir)
+  resumed(monday+11000,here)
+  assert.deepEqual(resumed.week(),thisWeek)
+  assert.deepEqual(resumed.week(1),lastWeek)
+  resumed(localDay(2),here)
+  assert.deepEqual(resumed.week(),thisWeek)
+})
+
+test('A live meeting crosses midnight but a locked or missing sample cannot fill gaps',t=>{
+  const {sample}=setup(t)
+  const call={...here,wispr:{status:'notetaker'}}
+  const midnight=localDay(1)
+  sample(midnight-3500,call)
+  sample(midnight+1500,call)
+  assert.deepEqual(sample.week().days,[daily(localDay(0),0,3500),daily(midnight,0,1500)])
+  sample(localDay(2)-1000,here)
+  sample(localDay(2)+1000,{locked:true})
+  sample(localDay(3)+1000,here)
+  assert.deepEqual(sample.week().days,[daily(localDay(0),0,3500),daily(midnight,0,1500)])
+})
+
+test('Legacy checkpoints migrate, prune to 52 local calendar weeks and drop private fields',t=>{
+  const {dir,sample}=setup(t)
+  const first=localDay(-51*7),today=localDay(0)
+  const prior=daily(localDay(-2),9000)
+  const file=join(dir,'activity.json')
+  writeFileSync(file,JSON.stringify({...prior,history:[span('focus',0,2)],archive:[
+    daily(localDay(-52*7),7000),daily(first,1234),daily(first,1234),{...prior,focus:1000},
+    daily(localDay(-1),-10),null,daily(today,4000),daily(localDay(2),8000),
+    {...daily(localDay(-3),4000),session:'private',history:[span('focus',0,4)]}
+  ]}))
+  sample(noon,here)
+  assert.deepEqual(sample.week(),{offset:0,start:today,days:[],older:true})
+  assert.deepEqual(sample.week(1).days,[daily(localDay(-3),4000),prior])
+  assert.deepEqual(sample.week(51),{offset:51,start:first,days:[daily(first,1234)],older:false})
+  assert.deepEqual(JSON.parse(readFileSync(file)).archive,[daily('2025-12-29',1234),daily('2026-12-18',4000),daily('2026-12-19',9000)])
+  for(const invalid of [-1,52,0.5,'1',null,NaN])assert.throws(()=>sample.week(invalid),RangeError)
+  sample(localDay(7),here)
+  assert.deepEqual(sample.week(51).days,[])
+  assert.deepEqual(JSON.parse(readFileSync(file)).archive,[daily('2026-12-18',4000),daily('2026-12-19',9000)])
+})
+
+test('Week boundaries use calendar dates across a daylight saving transition',t=>{
+  const {sample}=setup(t)
+  const monday=+new Date(2026,2,9)
+  const sunday=+new Date(2026,2,8)
+  sample(sunday,here)
+  sample(sunday+10000,here)
+  sample(monday,here)
+  assert.deepEqual(sample.week(1),{offset:1,start:+new Date(2026,2,2),days:[daily(sunday,10000)],older:false})
 })

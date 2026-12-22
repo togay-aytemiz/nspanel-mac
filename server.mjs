@@ -1,4 +1,4 @@
-import { createActivity } from './activity.mjs'
+import { createActivity, localDate } from './activity.mjs'
 import { createLive, joinable } from './live.mjs'
 import { createServer } from 'node:http'
 import { homedir, networkInterfaces } from 'node:os'
@@ -150,6 +150,7 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
     save({config:{...state.config,slots},revision:state.revision+1})
   }
 
+  const activity=!dryRun&&live?.startActivity ? createActivity(directory) : null
   const panelKey = randomBytes(32).toString('hex')
   let pin = null, expires = 0, attempts = 0, lastSeen = 0, busy = false, runs = []
   function clearPin() { pin = null; expires = 0; attempts = 0 }
@@ -374,7 +375,15 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
       const { revision, timer, config } = state
       const response = { revision, timer, now:now(), live:info,
         canReturn:info?.locked !== true && info?.locked !== null && canReturn() }
-      if (new URL(req.url, 'http://localhost').searchParams.get('rev') !== String(revision))
+      const params=new URL(req.url,'http://localhost').searchParams
+      if(params.has('week')&&activity&&info?.locked===false){
+        const week=params.get('week')
+        if(!/^(?:[0-9]|[1-4][0-9]|5[01])$/.test(week))fail(400,'Hafta seçimi geçersiz.')
+        const stats=activity.week(Number(week))
+        if(stats)response.week={...stats,start:localDate(stats.start),today:localDate(response.now),
+          days:stats.days.map(row=>({...row,day:localDate(row.day)}))}
+      }
+      if (params.get('rev') !== String(revision))
         response.config = { ...config, slots:config.slots.map(slot => slot && ({
           label:slot.label, icon:slot.icon, color:slot.color
         })) }
@@ -402,9 +411,9 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
       res.end(JSON.stringify({ error:err.status ? err.message : 'İşlem tamamlanamadı.' }))
     }
   })
-  if(!dryRun && live?.startActivity){
+  if(activity){
     server.on('listening',()=>{
-      const stop=live.startActivity(createActivity(directory),()=>state.timer)
+      const stop=live.startActivity(activity,()=>state.timer)
       server.once('close',stop)
     })
   }

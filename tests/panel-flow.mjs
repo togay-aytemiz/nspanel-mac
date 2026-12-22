@@ -99,6 +99,17 @@ try{
       return hours.every((r,i)=>r.width>0&&(!i||hours[i-1].right<r.left))
     }),'hours must stay apart')
   }
+  for(const size of [320,480]){
+    await p.setViewportSize({width:size,height:size})
+    assert.ok(await p.evaluate(()=>{
+      const now=Date.now()+offset
+      drawDayLine(now,[],[{start:now-10000,end:now,mode:'focus'}])
+      const box=document.querySelector('#rail b.focus').getBoundingClientRect()
+      const marker=document.querySelector('#rail em').getBoundingClientRect()
+      return box.width>=3&&box.height>=4&&box.top>=marker.bottom
+    }),'A tiny measured interval stays visible below the clock marker')
+  }
+  await sync()
   await tap('#rings');await show('#today')
   assert.equal(await p.locator('#agenda>div').count(),2)
   await tap('#hourView');await show('#hourly')
@@ -111,7 +122,33 @@ try{
     return document.querySelector('#rail .current')&&document.querySelector('#rail .next')&&
       Array.from(document.querySelectorAll('#hourRows tr td:nth-child(3)'),e=>e.textContent).join()==='15 dk,20 dk'
   }))
+  const weeks=async route=>{
+    const response=await route.fetch()
+    const state=await response.json()
+    const offset=Number(new URL(route.request().url()).searchParams.get('week'))
+    state.week=offset===1?{offset,start:'2026-12-07',today:'2026-12-18',older:false,days:[]}:
+      {offset,start:'2026-12-14',today:'2026-12-18',older:true,days:[
+        {day:'2026-12-14',focus:480*minute,meeting:0,rest:30*minute},
+        {day:'2026-12-18',focus:135*minute,meeting:90*minute,rest:20*minute}
+      ]}
+    await route.fulfill({response,json:state})
+  }
+  await p.route('**/api/state*week=*',weeks)
+  await tap('#weekView');await show('#weekTable')
+  assert.deepEqual(await p.locator('#weekRows tr:first-child td').allTextContents(),['10s 15d','1s 30d','50 dk'])
+  assert.equal(await p.locator('#weekRows tr[aria-current=date] th').innerText(),'Cum 18')
+  assert.equal(await p.locator('#weekRows .missing').count(),5)
+  for(const size of [320,480]){
+    await p.setViewportSize({width:size,height:size})
+    assert.ok(await p.evaluate(()=>document.querySelector('#sheetTitle').getBoundingClientRect().top>=0&&
+      document.querySelector('#weekRows').getBoundingClientRect().bottom<=innerHeight))
+  }
+  await tap('#olderWeek');await show('#weekEmpty')
+  assert.ok(await p.locator('#olderWeek').isDisabled())
+  await tap('#newerWeek');await show('#weekTable')
+  assert.ok(await p.locator('#newerWeek').isDisabled())
   await tap('#programView');await show('#agenda')
+  await p.unroute('**/api/state*week=*',weeks)
   await tap('#closeSheet')
   for(const icon of ['timer','away']){
    const image=p.locator('#keys [data-icon='+icon+'] img')

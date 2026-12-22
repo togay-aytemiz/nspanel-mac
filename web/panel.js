@@ -117,7 +117,10 @@ function drawDayLine(now,rows,history=[]){
    if(right<=left)return
    const el=document.createElement(tag)
    el.className=kind
-   el.style.left=(100*left)+'%';el.style.width=((right-left)*100)+'%'
+   // Anchor short observations at their end so they never extend into the future.
+   if(tag==='b'&&kind!=='elapsed'&&right>.02)el.style.right=(100*(1-right))+'%'
+   else el.style.left=(100*left)+'%'
+   el.style.width=((right-left)*100)+'%'
    rail.appendChild(el)
   }
   block('span','elapsed',from,now)
@@ -171,14 +174,72 @@ function hourlyBreakdown(now,history){
   body.appendChild(tr)
  }
 }
-function dayView(hourly){
- $('hourly').hidden=!hourly;$('program').hidden=hourly
- $('programView').setAttribute('aria-pressed',String(!hourly))
- $('hourView').setAttribute('aria-pressed',String(hourly))
- tick()
+let weekOffset=0
+function weekVisible(){return sheetMode==='today'&&!$('weekly').hidden}
+function selectWeek(offset){
+ weekOffset=offset
+ $('olderWeek').disabled=$('newerWeek').disabled=true
+ $('weekEmpty').hidden=$('weekTable').hidden=true
+ textAt('weekRange','Yükleniyor…')
+ sync(true)
 }
-$('programView').onclick=()=>dayView(false)
-$('hourView').onclick=()=>dayView(true)
+function drawWeek(week){
+ if(!week||week.offset!==weekOffset){
+  $('weekTable').hidden=$('weekEmpty').hidden=true
+  textAt('weekRange','Ölçümler okunamadı')
+  return
+ }
+ $('olderWeek').disabled=!week.older
+ $('newerWeek').disabled=!weekOffset
+ const start=new Date(week.start+'T12:00:00')
+ const dates=Array.from({length:7},(_,i)=>{
+  const d=new Date(start)
+  d.setDate(d.getDate()+i)
+  return d
+ })
+ const shortDate=d=>d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'})
+ textAt('weekRange',shortDate(start)+' – '+shortDate(dates[6])+' '+dates[6].getFullYear())
+ $('weekEmpty').hidden=week.days.length>0
+ $('weekTable').hidden=!week.days.length
+ const totals={focus:0,meeting:0,rest:0}
+ for(const day of week.days)for(const mode of activities)totals[mode]+=day[mode]
+ const labels=['Pzt','Sal','Çar','Per','Cum','Cmt','Paz']
+ const rows=[['Toplam',totals],...dates.map((d,i)=>{
+  const key=d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())
+  return [labels[i]+' '+d.getDate(),week.days.find(day=>day.day===key),key===week.today]
+ })]
+ const body=$('weekRows')
+ const key=JSON.stringify(rows.map(([name,values,current])=>[name,current,...activities.map(k=>values&&summaryTime(values[k]))]))
+ if(body.dataset.rows===key)return
+ body.dataset.rows=key;body.textContent=''
+ for(const [label,values,current] of rows){
+  const tr=document.createElement('tr')
+  if(current)tr.setAttribute('aria-current','date')
+  if(!values)tr.className='missing'
+  const heading=document.createElement('th')
+  heading.textContent=label;tr.appendChild(heading)
+  for(const k of activities){
+   const cell=document.createElement('td')
+   cell.textContent=values?summaryTime(values[k]):'—'
+   tr.appendChild(cell)
+  }
+  body.appendChild(tr)
+ }
+}
+$('olderWeek').onclick=()=>selectWeek(weekOffset+1)
+$('newerWeek').onclick=()=>selectWeek(weekOffset-1)
+function dayView(view){
+ for(const button of $('dayViews').children){
+  const id=button.getAttribute('aria-controls')
+  $(id).hidden=id!==view
+  button.setAttribute('aria-pressed',String(id===view))
+ }
+ $('todayTop').hidden=$('focusHint').hidden=view==='weekly'
+ textAt('sheetTitle',view==='weekly'?'Haftalık özet':'Bugün · '+$('date').textContent)
+ if(view==='weekly')selectWeek(0)
+ else tick()
+}
+for(const button of $('dayViews').children)button.onclick=()=>dayView(button.getAttribute('aria-controls'))
 function drawRing(meter,track,value){
  const length=2*Math.PI*Number(meter.getAttribute('r'))
  // Keep an exact multiple fully lit until the next lap actually starts.
@@ -237,7 +298,10 @@ function dayTick(now,mode,recordTime){
   textAt('totalTime',Number.isFinite(minutes)?Math.floor(minutes/60)+':'+two(minutes%60):'—')
   const values=$('today').querySelectorAll('.stats b')
   activities.forEach((key,i)=>{values[i].textContent=summaryTime(day[key])})
-  if(!$('hourly').hidden)hourlyBreakdown(now,day.history||[])
+  const history=day.history||[]
+  if(!$('hourly').hidden)hourlyBreakdown(now,history)
+  const partial=!$('hourly').hidden&&history.length&&day.focus+day.meeting+day.rest>history.reduce((ms,r)=>ms+r.end-r.start,0)
+  textAt('focusHint',partial?'İlk saatlik kayıt '+meetingTime(history[0]):'Her tur 4 saat. Parlak bölüm son turu gösterir.')
   $('agendaTitle').hidden=agendaRows.length>0
   textAt('agendaTitle',available?'Bugün başka toplantı yok':'Takvim okunamadı')
   const key=JSON.stringify(agendaRows)
@@ -266,7 +330,7 @@ function showDay(){
   }
  }
  openSheet('today','Bugün · '+$('date').textContent)
- dayView(false)
+ dayView('program')
 }
 $('rings').onclick=showDay
 $('dayBody').onclick=()=>{
@@ -424,6 +488,10 @@ function openSheet(mode,title,icon){
 }
 function closeSheet(){
  if(!sheetMode)return
+ if(sheetMode==='today'){
+  $('weekRows').textContent='';delete $('weekRows').dataset.rows
+  textAt('weekRange','')
+ }
  $('sheet').hidden=true;sheetMode=''
  updateWave()
  if(priorFocus&&panel.contains(priorFocus)&&!macLocked)priorFocus.focus()
@@ -644,7 +712,7 @@ async function sync(force=false){
  polling=true
  try{
   const state=await Promise.race([
-   api('state?rev='+revision),
+   api('state?rev='+revision+(weekVisible()?'&week='+weekOffset:'')),
    new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Yanıt gecikti.')),4000)})
   ])
   if(request!==sequence)return
@@ -658,6 +726,7 @@ async function sync(force=false){
   revision=state.revision;timer=state.timer;online=true
   $('pair').hidden=true;$('deck').hidden=!$('timer').hidden
   updateLive(state.live)
+  if(weekVisible())drawWeek(state.week)
   if(!$("meeting").hidden)$("deck").hidden=true
   tick()
  }catch(e){
