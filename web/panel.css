@@ -204,3 +204,58 @@ button:focus,button:active{outline:none}
 #meetingList button b{flex:none;color:#c8beff;font-variant-numeric:tabular-nums}
 #meetingList button span{flex:1;overflow-wrap:anywhere;word-break:break-word;margin:0 2.5vmin}
 #meetingList button strong{font-size:3.5vmin;color:#dbd2ff}
+
+/* Gün şeridi. The six shortcuts stay fixed when recording or joining. */
+#deck.daily{--icon:13.5vmin}
+.daily #keys{height:45.6vmin;grid-template-rows:repeat(2,1fr)}
+#dayStrip{display:flex;align-items:center;height:32vmin;margin-bottom:2.4vmin;border:1px solid #ffffff3b;border-radius:4.4vmin;background:linear-gradient(115deg,#211d36f0,#16172bea);padding:0 3.5vmin;box-shadow:inset 0 1px #ffffff0d}
+#dayStrip button{display:flex;background:none;border:0;box-shadow:none;padding:0;flex-direction:column;justify-content:center;height:100%;border-radius:3vmin}
+#rings{position:relative;align-items:center;flex:none;width:25vmin;margin-right:4vmin}
+#rings svg{position:absolute;width:25vmin;height:25vmin;top:50%;left:0;transform:translateY(-50%)}
+#rings b{font-size:4vmin;line-height:1.1}
+#rings small{font-size:2.5vmin;color:#dddcee;font-weight:550}
+#dayBody{flex:1;min-width:0;text-align:left;align-items:stretch}
+.dayHead,.stats,#hours{display:flex;align-items:center;justify-content:space-between}
+.dayHead{height:6.5vmin;margin-bottom:2.4vmin}
+.dayHead b{font-size:4.3vmin;letter-spacing:-.13vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dayWhen{font-size:3.05vmin;font-weight:620;letter-spacing:-.06vmin;white-space:nowrap;padding:1.4vmin 2.1vmin;background:#ccb5ff26;color:#e1d6ff;border-radius:5vmin;flex:none;margin-left:1vmin;font-variant-numeric:tabular-nums}
+.stats>span{display:flex;flex-direction:column}
+.stats small{font-size:3vmin;font-weight:550}
+.stats small:before{content:"";width:1.5vmin;height:1.5vmin;border-radius:50%;background:currentColor;display:inline-block;margin-right:.9vmin;vertical-align:.15vmin}
+.stats .focus{color:#70f5c5}.stats .talk{color:#c2a4ff}.stats .rest{color:#ffb674}
+.stats b{color:white;font-size:3.8vmin;letter-spacing:-.12vmin;white-space:nowrap;margin-top:.4vmin}
+#schedule,#dayWave{display:block;margin-top:3vmin;height:6.5vmin}
+#rail{display:block;position:relative;background:#ffffff24;height:2vmin;border-radius:1vmin}
+#rail i,#rail em{position:absolute;top:0;bottom:0;background:#c2a4ff;border-radius:.65vmin}
+#rail em{width:.65vmin;top:-.9vmin;bottom:-.9vmin;transform:translateX(-50%);background:#70f5c5;box-shadow:0 0 1.4vmin #76f4c591}
+#hours{font-weight:550;color:#caccdf;font-size:2.8vmin;margin-top:1.1vmin}
+#dayWave{display:flex;justify-content:space-between;align-items:center}
+#dayWave i{width:.68vmin;border-radius:.5vmin;background:#ffb674}
+#dayStrip[data-mode=notetaker] #dayWhen,#dayStrip[data-mode=dictation] #dayWhen{color:#ffbd84;background:#ffa45e21}
+#dayStrip[data-mode=paused] #dayWave i{height:1vmin!important;background:#bcbad2}
+#dayStrip[data-mode=notetaker]{background:linear-gradient(120deg,#362339f5,#1d192cec)}
+#today .stats{padding:2vmin 0}
+#today .stats small{font-size:3.6vmin}
+#today .stats b{font-size:5.4vmin}
+#today #focusHint{color:#cdcce0;font-size:3.25vmin;margin:1vmin 0 4vmin}
+#agenda{overflow-y:auto;max-height:36vmin;margin-top:2vmin}
+#agenda>div{display:flex;align-items:center;border-top:1px solid #ffffff24;padding:2.4vmin 0;font-weight:550;font-size:3.7vmin}
+#agenda time{color:#ccafff;font-variant-numeric:tabular-nums;flex:none;margin-right:3vmin}
+#agenda span{overflow-wrap:anywhere;word-break:break-word}
+#durations>div{display:flex;align-items:center}
+.durationTitle{font-size:4.3vmin;font-weight:630;margin:2vmin 0 1.5vmin}
+.durationTitle img{width:9vmin;height:9vmin;margin-right:2vmin}
+#durations button{flex:1;min-height:13vmin;font-size:4.9vmin;font-weight:650;padding:0;color:#92f7d6;background:#6ef3c51a;border:1px solid #6ef3c547;box-shadow:none}
+#durations button+button{margin-left:1.8vmin}
+#durations #restTimes button{color:#ffc18a;background:#ffb67419;border-color:#ffb6744a}
+#durations small{font-size:3.2vmin;font-weight:550}
+#durations #currentTimer{width:100%;font-size:4.1vmin;color:white;background:#ffffff13;border-color:#ffffff28}
+#todayTop{display:flex;align-items:center;margin:2.5vmin 0;justify-content:space-between}
+#todayRings{position:relative;width:26vmin;height:26vmin;display:flex;align-items:center;justify-content:center;flex-direction:column}
+#todayRings svg{position:absolute;top:0;left:0;width:100%;height:100%}
+#todayRings b{font-size:3.65vmin;letter-spacing:-.16vmin}
+#todayRings small{font-size:2.5vmin;color:#dddcee}
+#today .stats{flex-direction:column;align-items:stretch;width:60%;padding:0}
+#today .stats>span{flex-direction:row;align-items:center;justify-content:space-between;height:8vmin}
+#today .stats b{font-size:4.25vmin;margin:0}
+#today #agenda{max-height:27vmin}

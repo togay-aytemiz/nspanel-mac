@@ -60,6 +60,160 @@ function button(root,label,click){
 function wallpaper(name){
  $('bg').style.backgroundImage=name.startsWith('data:')?'url('+name+')':'url(/wall/'+name+'.jpg)'
 }
+// The saved nine positions are also action IDs. Only change the presentation of
+// the standard deck, so paired devices, private shortcuts and timers keep working.
+let daily=false,slotIcons=[],agendaRows=[],timelineKey=''
+function deckOrder(slots){
+ slotIcons=slots.map(s=>s&&s.icon)
+ const original=['teams','spotify','away','wispr','obsidian','codex','timer','cup','outlook']
+ daily=original.every((icon,i)=>!slotIcons[i]||slotIcons[i]===icon)&&slotIcons[6]==='timer'&&slotIcons[7]==='cup'
+ $('deck').classList.toggle('daily',daily)
+ $('dayStrip').hidden=!daily
+ return daily?[0,8,5,3,6,2]:slots.map((_,i)=>i)
+}
+function chooseTimer(){
+ if(macLocked||running||!online||Date.now()<guardUntil||sheetMode)return
+ for(const [id,slot,options] of [['focusTimes',6,[15,25,45,60]],['restTimes',7,[5,10,15]]]){
+  $(id).textContent=''
+  for(const n of options){
+   const choice=button($(id),n+' ',()=>{closeSheet();run(slot,false,n)})
+   const unit=document.createElement('small')
+   unit.textContent='dk';choice.appendChild(unit)
+  }
+ }
+ $('currentTimer').hidden=!timer
+ $('currentTimer').onclick=()=>{closeSheet();showTimer(true)}
+ openSheet('durations','Odak ve mola')
+}
+function summaryTime(ms){
+ if(!Number.isFinite(ms))return '—'
+ const mins=Math.floor(ms/60000)
+ if(mins<60)return mins+' dk'
+ return Math.floor(mins/60)+'s'+(mins%60?' '+mins%60+'d':'')
+}
+function since(ms){
+ const s=Math.floor(Math.max(0,ms)/1000)
+ return (s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)
+}
+function textAt(id,value){
+ const el=$(id)
+ if(el.textContent!==value)el.textContent=value
+}
+function drawDayLine(now,rows){
+ const start=new Date(now)
+ start.setHours(Math.min(20,start.getHours()),0,0,0)
+ const from=start.getTime(),span=4*3600000
+ const key=from+'|'+rows.map(r=>r.start+'-'+r.end).join()
+ if(timelineKey!==key){
+  timelineKey=key
+  const rail=$('rail')
+  rail.textContent='';$('hours').textContent=''
+  for(const item of rows){
+   const left=Math.max(0,(item.start-from)/span),right=Math.min(1,(item.end-from)/span)
+   if(right<=left)continue
+   const block=document.createElement('i')
+   block.style.left=(100*left)+'%';block.style.width=((right-left)*100)+'%'
+   rail.appendChild(block)
+  }
+  rail.appendChild(document.createElement('em'))
+  for(let i=0;i<=4;i++){
+   const mark=document.createElement('span')
+   mark.textContent=two(new Date(from+i*3600000).getHours());$('hours').appendChild(mark)
+  }
+ }
+ $('rail').lastChild.style.left=Math.max(0,Math.min(100,(now-from)*100/span))+'%'
+}
+function dayTick(now,mode,recordTime){
+ const day=live&&live.day||{},cal=live&&live.calendar||{}
+ const available=cal.status==='ok'
+ agendaRows=available?(cal.agenda||[]).filter(row=>row.end>now):[]
+ const future=agendaRows.filter(row=>row.start>now)
+ const ongoing=agendaRows.filter(row=>row.start<=now)
+ const next=future[0]
+ const scale=3600000*Math.max(3,Math.ceil(Math.max(day.focus||0,day.meeting||0,day.rest||0)/3600000))
+ for(const name of ['focus','meeting','rest']){
+  const meter=$(name+'Ring'),length=2*Math.PI*Number(meter.getAttribute('r'))
+  const value=day[name]
+  meter.style.visibility=value>0?'visible':'hidden'
+  const arc=length*(value||0)/scale+' '+length
+  meter.setAttribute('stroke-dasharray',arc)
+  if(sheetMode==='today'){
+   const copy=$('todayRings').querySelector('.'+name)
+   copy.style.visibility=meter.style.visibility
+   copy.setAttribute('stroke-dasharray',arc)
+  }
+  textAt(name+'Total',summaryTime(value))
+ }
+ textAt('dayCount',available?String(future.length):'—')
+ const note=mode==='notetaker'||mode==='paused'
+ const dictating=mode==='dictation'
+ $('dayStrip').dataset.mode=note||dictating?mode:callId?'teams':'day'
+ let title,when=''
+ if(note){
+  title=mode==='paused'?'Not duraklatıldı':callId?'Teams · Not alıyor':'Wispr not alıyor'
+  when=recordTime
+ }else if(dictating){
+  title='Wispr · Dikte';when='Dinliyor'
+ }else if(callId){
+  title='Teams görüşmesi'
+  when=day.mode==='meeting'?since(day.elapsed):'Kumanda'
+ }else if(ongoing.length){
+  title=ongoing.length>1?ongoing.length+' etkinlik':ongoing[0].title
+  when='Takvimde şimdi'
+ }else if(next){
+  title=next.title
+  when=summaryTime(Math.ceil((next.start-now)/60000)*60000)+' kaldı'
+ }else{
+  title=available?'Bugün başka toplantı yok':({closed:'Outlook kapalı',otherWeek:'Bu haftayı seç',permission:'Takvim izni gerekli',loading:'Takvim yükleniyor…'})[cal.status]||'Takvim okunamadı'
+ }
+ textAt('dayTitle',title);textAt('dayWhen',when)
+ $('dayWhen').hidden=!when
+ $('dayWave').hidden=!(note||dictating)
+ $('schedule').hidden=note||dictating
+ if(!note&&!dictating)drawDayLine(now,agendaRows)
+ $('dayBody').setAttribute('aria-label',title+' '+when+(note?' · Not denetimleri':callId?' · Görüşmeye dön':' · Günün özeti'))
+ if(sheetMode==='today'){
+  const minutes=Math.floor((day.focus+day.meeting+day.rest)/60000)
+  textAt('totalTime',Number.isFinite(minutes)?Math.floor(minutes/60)+':'+two(minutes%60):'—')
+  const values=$('today').querySelectorAll('.stats b')
+  ;['focus','meeting','rest'].forEach((key,i)=>{values[i].textContent=summaryTime(day[key])})
+  textAt('focusHint','Odak, sayaç ve Mac etkinliğinden tahmin edilir. Her halka '+Math.round(scale/3600000)+' saati gösterir.')
+  textAt('agendaTitle',available?(agendaRows.length?'Bugünün programı':'Bugün başka toplantı yok'):'Takvim okunamadı')
+  const key=JSON.stringify(agendaRows)
+  if($('agenda').dataset.rows!==key){
+   $('agenda').dataset.rows=key
+   $('agenda').textContent=''
+   for(const item of agendaRows){
+    const row=document.createElement('div'),time=document.createElement('time'),name=document.createElement('span')
+    time.textContent=meetingTime(item)+' – '+meetingTime({start:item.end})
+    name.textContent=item.title;row.appendChild(time);row.appendChild(name);$('agenda').appendChild(row)
+   }
+  }
+ }
+}
+function showDay(){
+ const stats=$('today').querySelector('.stats')
+ if(!stats.firstChild){
+  const svg=$('rings').querySelector('svg').cloneNode(true)
+  svg.querySelector('defs').remove()
+  for(const meter of svg.querySelectorAll('circle[id]')){
+   meter.setAttribute('class',meter.id.replace('Ring',''));meter.removeAttribute('id')
+  }
+  $('todayRings').appendChild(svg)
+  for(const child of $('dayBody').querySelector('.stats').children){
+   const copy=child.cloneNode(true);copy.querySelector('b').removeAttribute('id');stats.appendChild(copy)
+  }
+ }
+ openSheet('today','Bugün · '+$('date').textContent)
+ tick()
+}
+$('rings').onclick=showDay
+$('dayBody').onclick=()=>{
+ if(!online||macLocked)return
+ if(noteVisible)noteSheet()
+ else if(callId)openCall()
+ else showDay()
+}
 function render(config){
  wallpaper(localStorage.masaWall||config.wallpaper)
  $('bg').style.opacity=1-config.dim/100
@@ -70,7 +224,9 @@ function render(config){
  $('callWispr').onclick=()=>{
   if(wisprSlot>=0&&callId&&!acting&&!confirming)run(wisprSlot,true)
  }
- config.slots.forEach((s,i)=>{
+ deckOrder(config.slots).forEach(i=>{
+  let s=config.slots[i]
+  if(daily&&i===6)s={...s,label:'Odak / Mola'}
   const b=button($('keys'),'',()=>run(i))
   if(!s){b.disabled=true;b.style.visibility='hidden';return}
   b.setAttribute('aria-label',s.label)
@@ -94,6 +250,7 @@ function timerButton(b,slot,kind){
  dial.appendChild($('counter').querySelector('svg').cloneNode(true))
  dial.appendChild(document.createElement('b'))
  b.insertBefore(dial,b.firstChild)
+ if(daily){b.onclick=chooseTimer;return}
  let timeout,x,y,blockUntil=0,held=false
  const cancel=()=>clearTimeout(timeout)
  function start(e){
@@ -158,7 +315,7 @@ function timerTiles(now,str='',fraction=0){
  for(const icon of ['timer','cup']){
   const b=keyByIcon(icon)
   if(!b)continue
-  const rest=icon==='cup',kind=rest?'break':'focus'
+  const rest=daily?!!timer&&timerKind()==='break':icon==='cup',kind=rest?'break':'focus'
   const active=!!timer&&timerKind()===kind
   const dial=b.querySelector('.miniDial'),label=b.querySelector('span')
   if(!dial)continue
@@ -173,13 +330,18 @@ function timerTiles(now,str='',fraction=0){
    digits.classList.toggle('long',str.length>5)
    dial.querySelector('.arc').style.strokeDashoffset=String(345.5752*(1-fraction))
    text=!timer.end?'Bekliyor':rest?'Mola':'Odak'
-  }else if(!rest){
+  }else if(!rest&&!daily){
    const start=live&&live.calendar&&live.calendar.start
    const mins=Math.ceil((start-now)/60000)-5
    if(mins>0&&mins<25)text='Odak · '+mins+' dk'
    else if(meetingSoon())text='Odak'
   }
   if(label&&label.textContent!==text)label.textContent=text
+  if(daily){
+   if(active)textAt('currentTimer',(rest?'Mola':'Odak')+' · '+str+' · Sayacı aç')
+   b.setAttribute('aria-label','Odak ve mola'+(active?' · '+text+' '+str:''))
+   continue
+  }
   b.setAttribute('aria-label',(active?(rest?'Mola ':'Odak ')+str:text)+'. Süre seçmek için basılı tut.')
  }
 }
@@ -195,7 +357,7 @@ function openSheet(mode,title,icon){
  $('sheetIcon').hidden=!icon
  if(icon)$('sheetIcon').src='/icons/'+icon+'.png'
  $('recordTime').hidden=mode!=='recording'
- for(const section of ['recording','lengths','meetingList','afterNote'])$(section).hidden=section!==mode
+ for(const section of ['recording','lengths','meetingList','afterNote','today','durations'])$(section).hidden=section!==mode
  $('sheet').hidden=false
  $('closeSheet').focus()
 }
@@ -278,7 +440,7 @@ function waveBars(id,count){
  }
  return bars
 }
-const noteBars=waveBars('wave',44),callBars=waveBars('callWave',5)
+const noteBars=waveBars('wave',44),callBars=waveBars('callWave',5),stripBars=waveBars('dayWave',32)
 const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)')
 let movingBars=null,waveTimer
 function moveWave(){
@@ -288,9 +450,9 @@ function moveWave(){
  })
 }
 function updateWave(){
- const active=!macLocked&&!document.hidden&&online&&$('callWispr').dataset.mode==='notetaker'
+ const active=!macLocked&&!document.hidden&&online&&['notetaker','dictation'].includes($('callWispr').dataset.mode)
  const bars=active&&!(reduceMotion&&reduceMotion.matches)&&
-  (sheetMode==='recording'?noteBars:!$('meeting').hidden&&!confirming?callBars:null)
+  (sheetMode==='recording'?noteBars:!$('meeting').hidden&&!confirming?callBars:daily&&!sheetMode&&!$('deck').hidden&&!$('dayWave').hidden?stripBars:null)
  if(bars===movingBars)return
  clearInterval(waveTimer)
  if(movingBars)movingBars.forEach(bar=>{bar.style.transform=''})
@@ -303,8 +465,8 @@ function phoneTick(mode,duration){
  const recording=mode==='notetaker'||mode==='paused',paused=mode==='paused'
  if(recording){
   phoneSession=canReturn
-  if(!noteVisible&&!callId&&(!sheetMode||sheetMode==='afterNote'))noteSheet()
-  if(!noteVisible&&callId&&$('toast').dataset.kind==='info')dismissToast()
+  if(!daily&&!noteVisible&&!callId&&(!sheetMode||sheetMode==='afterNote'))noteSheet()
+  if(!noteVisible&&(callId||daily)&&$('toast').dataset.kind==='info')dismissToast()
   $('recordTime').textContent=duration
   $('sheet').classList.toggle('paused',paused)
   $('holdNote').hidden=live.wispr.canPause===false
@@ -459,7 +621,7 @@ async function run(slot,fromCall=false,minutes){
  if(!online){sync();return}
  running=true
  try{
-  const icon=$('keys').children[slot].dataset.icon,wispr=icon==='wispr'
+  const icon=slotIcons[slot],wispr=icon==='wispr'
   if(icon==='away')toast('Medya duraklatılıyor, Mac kilitleniyor…',7500)
   if(wispr){
    if(noteVisible){noteSheet();return}
@@ -635,14 +797,16 @@ function showCodex(b,codex){
 }
 function showWispr(w,now){
  const b=keyByIcon('wispr')
- if(!b)return
  const mode=w&&now-w.at<4000&&now>=w.at-500?w.status:'idle'
  const dictating=mode==='dictation',paused=mode==='paused',notes=mode==='notetaker'||paused
- const call=$('callWispr'),mark=b.querySelector('.wisprMark')
+ const call=$('callWispr')
  const seconds=notes?Math.max(0,Math.floor(((w.elapsedMs||0)+(paused?0:now-w.at))/1000)):0
  const duration=(seconds>=3600?Math.floor(seconds/3600)+':':'')+two(Math.floor(seconds/60)%60)+':'+two(seconds%60)
  const label=dictating?'Dikte':paused?'Duraklatıldı':notes?'Notetaker':''
  const description=label+(notes?' · '+duration:'')
+ if(daily&&!macLocked)dayTick(now,mode,duration)
+ if(!b)return
+ const mark=b.querySelector('.wisprMark')
  phoneTick(mode,duration)
  if(b.dataset.mode===mode&&b.dataset.info===description)return
  b.dataset.mode=call.dataset.mode=mode
@@ -664,7 +828,7 @@ function liveTick(now){
   badge(b.querySelector('.badge'),n)
   const at=meeting&&meeting.start
   const today=Number.isFinite(at)&&at>now&&new Date(at).toDateString()===new Date(now).toDateString()
-  const minutes=today?Math.ceil((at-now)/60000):0
+  const minutes=today&&!daily?Math.ceil((at-now)/60000):0
   const hours=Math.floor(minutes/60),rest=minutes%60
   const duration=[hours?hours+'s':'',rest?rest+'d':''].filter(Boolean).join(' ')
   const pill=b.querySelector('.nextMeeting'),label=b.querySelector('span')

@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { dayAgenda } from './agenda.mjs'
 import { codexStatus } from './codex-status.mjs'
 
 const execute=promisify(execFile)
@@ -24,7 +25,7 @@ export function calendarState(raw,now){
     joinable(item,now)
   ).map(({id,start,end,title,canJoin})=>({id,start,...(end==null?{}:{end}),canJoin:canJoin===true,
     title:typeof title==='string'?title.replace(/https?:\/\/\S+/gi,'').trim().slice(0,120)||'Toplantı':'Toplantı'})):[]
-  return {status,meetings,start:status==='ok'&&Number.isSafeInteger(raw.start)?raw.start:null,
+  return {status,meetings,agenda:dayAgenda(raw,now),start:status==='ok'&&Number.isSafeInteger(raw.start)?raw.start:null,
     badge:Number.isInteger(raw?.badge)&&raw.badge>0?raw.badge:null,inbox:raw?.inbox===true}
 }
 export function teamsState(raw){
@@ -151,9 +152,10 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     }
     return calendarState(raw,clock())
   }
-  function refresh(){
+  function refresh(background=false){
     if(snapshot.locked===true||snapshot.locked===null)return
     if(!inAction)update('teams',1250,readTeams,{...noCall})
+    if(background)return
     update('codex',1700,readCode,{state:'unavailable',count:0,at:null})
     update('calendar',6000,readCalendar,
       {status:'error',start:null,meetings:[]})
@@ -167,11 +169,14 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
   let sessionStart=null
   async function readWispr(){
     const source=snapshot
-    const raw=await native('Wispr',['--status'])
+    let raw
+    try{raw=await native('Wispr',['--status'])}catch{/* A missed observation is not a stop. */}
     if(source!==snapshot)return
     const at=clock()
-    let status=raw.status
+    const last=source.wispr
+    let status=raw?.status
     if(status==='idle'||!['dictation','notetaker','paused'].includes(status)){
+      if(status!=='idle'&&['notetaker','paused'].includes(last?.status)&&at>=last.at&&at-last.at<4000)return last
       sessionStart=null
       return {status:status==='idle'?'idle':'unavailable',at}
     }
@@ -179,7 +184,6 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     try{meta=readMeeting(at)}catch{/* Wispr versions without local timing metadata */}
     if(status==='dictation'&&raw.mic&&meta?.capturing)status='notetaker'
     if(status==='dictation'){sessionStart=null;return {status,at}}
-    const last=snapshot.wispr
     const same=last?.elapsedMs!=null && (!meta || !sessionStart || meta.started===sessionStart)
     let elapsedMs=0
     if(same)elapsedMs=last.elapsedMs+(last.status==='paused'?0:Math.max(0,at-last.at))
@@ -188,10 +192,16 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     sessionStart=meta?.started??(same?sessionStart:null)
     return {status,at,elapsedMs,...(raw.status==='dictation'?{canPause:false}:{})}
   }
+  let idleSeconds=null, collect=null, lastSample=-Infinity
   function checkLock(){
     update('locked',450,async()=>{
       let locked=null
-      try{locked=flag((await native('Away',['--status']))?.locked)}catch{/* unknown */}
+      idleSeconds=null
+      try{
+        const probe=await native('Away',['--status'])
+        locked=flag(probe?.locked)
+        if(locked===false&&Number.isFinite(probe.idleSeconds))idleSeconds=probe.idleSeconds
+      }catch{/* unknown */}
       if(locked!==false && snapshot.locked!==locked){
         // Forget prior data and detach unfinished reads. Their old promises
         // must not repopulate the panel on the other side of a lock.
@@ -205,14 +215,32 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
     },null)
     return pending.locked
   }
-  async function panelState(){
+  // The panel and the background sampler share one timeline, even with two browsers.
+  function startActivity(sample,getTimer){
+    collect=()=>sample(clock(),{locked:snapshot.locked,idleSeconds,
+      teams:snapshot.teams,wispr:snapshot.wispr},getTimer())
+    const interval=setInterval(()=>{
+      if(clock()-lastSample>=8000)panelState(true).catch(()=>{})
+    },10000)
+    interval.unref()
+    return ()=>{clearInterval(interval);collect=null}
+  }
+  async function panelState(background=false){
     await checkLock()
+    if(snapshot.locked===false){
+      refresh(background)
+      update('wispr',700,readWispr,{status:'unavailable',at:clock()})
+      await pending.wispr
+      if(background)await pending.teams
+      if(pending.locked)await pending.locked
+    }
+    let day
+    if(collect){
+      lastSample=clock()
+      try{day=collect()}catch{/* The remote must still work if stats cannot be saved. */}
+    }
     if(snapshot.locked!==false)return {locked:snapshot.locked}
-    refresh()
-    update('wispr',700,readWispr,{status:'unavailable',at:clock()})
-    await pending.wispr
-    if(pending.locked)await pending.locked
-    return snapshot.locked===false?{...snapshot,calendar:calendarState(snapshot.calendar,clock())}:{locked:snapshot.locked}
+    return {...snapshot,day,calendar:calendarState(snapshot.calendar,clock())}
   }
   // Recheck the console and relevant controls for a press. Display-only
   // inference from microphone/SQLite data never authorizes recorder actions.
@@ -277,5 +305,5 @@ export function createLive({bundle=process.env.MASA_NATIVE,helpers=fileURLToPath
       refresh()
     }
   }
-  return {state,panelState,forAction,join:joinMeeting,control,authorize,settled:()=>Promise.all(Object.values(pending))}
+  return {state,panelState,startActivity,forAction,join:joinMeeting,control,authorize,settled:()=>Promise.all(Object.values(pending))}
 }

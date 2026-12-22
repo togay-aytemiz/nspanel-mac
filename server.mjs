@@ -1,3 +1,4 @@
+import { createActivity } from './activity.mjs'
 import { createLive, joinable } from './live.mjs'
 import { createServer } from 'node:http'
 import { homedir, networkInterfaces } from 'node:os'
@@ -382,7 +383,7 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
     fail(404, 'İşlem bulunamadı.')
   }
 
-  return createServer({ requestTimeout:15000, headersTimeout:10000 }, async (req, res) => {
+  const server=createServer({ requestTimeout:15000, headersTimeout:10000 }, async (req, res) => {
     res.setHeader('Content-Type','application/json; charset=utf-8')
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -401,6 +402,13 @@ export function createMasa({ directory, apps, live, initialConfig, runMac, dryRu
       res.end(JSON.stringify({ error:err.status ? err.message : 'İşlem tamamlanamadı.' }))
     }
   })
+  if(!dryRun && live?.startActivity){
+    server.on('listening',()=>{
+      const stop=live.startActivity(createActivity(directory),()=>state.timer)
+      server.once('close',stop)
+    })
+  }
+  return server
 }
 
 if (import.meta.main) {

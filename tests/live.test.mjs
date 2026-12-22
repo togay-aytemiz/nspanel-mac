@@ -79,7 +79,11 @@ test('Wispr dikte, Notetaker, duraklatma ve durdurma birbirinden bağımsızdır
  meta=null;reading={status:'notetaker',mic:true}
  assert.equal((await poll()).elapsedMs,0)
  reading=null
- assert.equal((await poll()).status,'unavailable')
+ assert.equal((await poll()).status,'notetaker')
+ reading={status:'notetaker',mic:true}
+ assert.equal((await poll()).elapsedMs,2400)
+ reading=null
+ assert.equal((await poll(4100)).status,'unavailable')
  reading={status:'dictation',mic:true};meta={started:now-3000,capturing:true}
  assert.equal((await poll()).status,'notetaker')
  reading={status:'dictation',mic:true};meta=null
@@ -347,4 +351,37 @@ test('Teams eksik tarama ve art arda iki boş okumada açık kalır, gerçek bit
   await assert.rejects(live.control({session:fresh.session,command:'mic'}))
   assert.equal((await poll('closed')).active,false)
   assert.equal((await poll('unknown')).active,false)
+})
+
+test('Gün şeridi arka planda da sayar, iki istemci süreyi çoğaltmaz, boşta kalma süresi panelde yoktur',async t=>{
+  const {createActivity}=await import('../activity.mjs')
+  const {mkdtempSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join}=await import('node:path')
+  const dir=mkdtempSync(join(tmpdir(),'masa-day-'))
+  let now=+new Date(2026,11,22,12),locked=false,active=false,status='idle'
+  const live=createLive({clock:()=>now,readCode:async()=>({}),readMusic:async()=>({}),readMeeting:()=>null,
+    runner:async name=>{
+      if(name==='Away')return {locked,idleSeconds:5}
+      if(name==='Wispr')return {status}
+      if(name==='Teams')return {active,trusted:true}
+      if(name==='Outlook')return {status:'ok',agenda:[{start:now+1000,end:now+5000,title:'Ekip',url:'private'}]}
+      return {}
+    }})
+  const stop=live.startActivity(createActivity(dir),()=>null)
+  t.after(()=>{stop();rmSync(dir,{recursive:true,force:true})})
+  await live.panelState(true)
+  now+=10000
+  const [one,two]=await Promise.all([live.panelState(),live.panelState()])
+  assert.equal(one.day.focus,10000)
+  assert.deepEqual(two.day,one.day)
+  assert.ok(!('idleSeconds' in one))
+  await live.settled()
+  assert.deepEqual(live.state().calendar.agenda,[{start:now+1000,end:now+5000,title:'Ekip'}])
+  now+=2000;active=true;status='notetaker'
+  await live.panelState(true)
+  now+=10000
+  assert.equal((await live.panelState(true)).day.meeting,10000)
+  locked=true;now+=2000
+  assert.deepEqual(await live.panelState(),{locked:true})
 })

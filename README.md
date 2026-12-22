@@ -13,10 +13,10 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 - **Teams** tuşu medyayı duraklatmayı dener ve Teams’i öne getirir. Toplantı algılandığında Teams arka planda olsa da kumanda görünür. Başka bir uygulamadayken mikrofonu panelden açıp kapatabilirsiniz. **Tuşlar** ile kısayollara, **Görüşme** ile kumandaya dönersiniz. Kısa bağlantı kesintilerinde seçtiğiniz ekran korunur. Teams denetimleri yeniden doğrulanana kadar düğmeler pasif kalır. Panel art arda üç kontrolde görüşme bulamazsa ana ekrana döner. Durum belirsizse son doğrulamadan itibaren 20 saniye bekler.
 - **Kitle** tuşu ses çıkışını kontrol eder, etkin medyayı duraklatmayı dener ve Mac’i kilitler. Kilit doğrulandıktan sonra Mac ekranı kararır. Panelde saat görünümü açılır.
-- **Spotify** tuşu çalan parçayı ve ilerlemeyi gösterir.
+- **Gün şeridi** bugünün kalan toplantılarını, sonraki etkinliği ve dört saatlik takvimi gösterir. Yeşil çizgi şu anı, mor bloklar takvimde ayrılmış zamanı gösterir. Halkalara dokunarak programı ve günlük toplamları açabilirsiniz.
 - **Codex** tuşu devam eden işleri, hazır yanıtları, onay bekleyen ve kesilen işleri gösterir. Sol üstte son yerel ölçüme göre kalan haftalık kota yer alır. Ölçüm 24 saati doldurduğunda veya kota yenilendiğinde yeni veri gelene kadar yüzde gizlenir.
-- **Outlook** tuşu okunmamış posta sayısını ve bugünkü sıradaki toplantıya kalan süreyi gösterir.
-- **Odak ve Mola** tuşlarında aktif sayaç görünür. Ayrıntılar için sayaca dokunun. Dişli simgesinden arka planı değiştirebilirsiniz.
+- **Outlook** tuşu okunmamış posta sayısını gösterir. Sıradaki etkinliğe kalan süre gün şeridindedir.
+- **Odak / Mola** tuşu iki sayacı da yönetir. Süre seçmek veya açık sayaca dönmek için dokunun. Dişli simgesinden arka planı değiştirebilirsiniz.
 
 ## Günlük kullanım
 
@@ -27,11 +27,16 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
   <img src="docs/toplantilar.png" width="248" alt="Çakışan iki Teams toplantısı">
 </p>
 
-**Akıllı odak.** Tek dokunuşla 25 dakika başlar. Outlook’ta sıradaki toplantı 5–30 dakika ilerideyse sayaç toplantıdan 5 dakika önce bitecek şekilde kısalır. Son 5 dakika içinde süreyi kendiniz seçebilirsiniz. Odak tuşuna basılı tutarak 15, 25, 45 veya 60 dakika seçin. Mola varsayılan olarak 5 dakikadır. Basılı tutarak 5, 10 veya 15 dakika seçebilirsiniz. Elle seçim, varsa mevcut sayacın yerini alır.
+**Günlük süreler.** Yeşil halka tahmini odak süresini, mor halka görüşmeleri, turuncu halka molaları gösterir. Halkalar aynı ölçeği kullanır. En uzun süre üç saati geçince ölçek tam saatlere genişler. Ayrıntıyı açınca ölçeği görebilirsiniz.
+
+- Mac kilidi açıkken son iki dakika içinde klavye veya işaretçi kullanıldıysa o aralık odak sayılır. Dikte de odak sayılır. Bu bir etkinlik tahminidir. Okurken uzun süre giriş yapmazsanız süre eksik, kişisel kullanımda fazla çıkabilir.
+- Aktif Teams görüşmesi veya Wispr toplantı notu diğer sayaçların önüne geçer. İkisi birlikteyken aynı dakika bir kez sayılır. Takvimde bir etkinliğin bulunması süreyi artırmaz. Duraklatılmış not tek başına toplantı sayılmaz.
+- **Odak / Mola** ile 15, 25, 45 veya 60 dakikalık odak ya da 5, 10 veya 15 dakikalık mola seçin. Aktif sayaç boşta kalma kuralının önüne geçer. Mola süresi yalnızca mola sayacı çalışırken birikir. Yeni bir seçim açık sayacın yerini alır.
+- Kurulumdan itibaren Mac servisi sayar. Ekran kapalıyken de yaklaşık on saniyede bir örnek alır. Kilitli süre ve 30 saniyeyi aşan kesintiler sayılmaz. Toplamlar Mac’in yerel saatiyle gece yarısında sıfırlanır.
 
 **Odak müziği.** Mac’teki bağlantı sayfasının Odak müziği bölümüne isteğe bağlı bir Spotify çalma listesi bağlantısı kaydedebilirsiniz. Liste yalnızca Spotify zaten açıksa denenir. Alanı boş bırakırsanız müzik başlatılmaz. Sistem bildirim ayarları değişmez.
 
-**Toplantı notu.** Wispr tuşu etkin medyayı duraklatmayı dener, çalışan odak sayacını beklemeye alır ve Notetaker’ı başlatır. Dikte ve not alma ayrı izlenir. Teams toplantısı sırasında kumanda açık kalır. Turuncu düğmede Wispr kayıt süresi görünür. Notu bitirmek için bu düğmeye dokunun. Teams görüşmesi yoksa not denetimleri kendiliğinden açılır. **Notu bitir** yalnızca Wispr’ın toplantı kaydına ait bitirme düğmesi veya menü komutu doğrulandığında çalışır. Düğme bulunamazsa Mac’te etkin toplantı notunu açıp tekrar deneyin. **Duraklat** yalnızca bu komutu sunan sürümlerde görünür. Çarpı yalnızca denetimleri kapatır. Wispr’a tekrar dokunarak geri dönebilirsiniz. Hareketli çizgiler kayıt durumunu temsil eder, ses ölçümü yapmaz. Kayıt bitince **Kaldığım yere dön** ile panelin duraklattığı odak sayacını ve doğrulanabilen müziği sürdürebilirsiniz. Sadece aynı açık Spotify veya Apple Music oturumunda aynı parça ve konum doğrulanırsa müzik devam eder. Tarayıcı videosu kendiliğinden başlamaz.
+**Toplantı notu.** Wispr tuşu etkin medyayı duraklatmayı dener, çalışan odak sayacını beklemeye alır ve Notetaker’ı başlatır. Dikte ve not alma ayrı izlenir. Teams toplantısı sırasında kumanda açık kalır. Turuncu düğmede Wispr kayıt süresi görünür. Notu bitirmek için bu düğmeye dokunun. Ana ekranda gün şeridi kayıt süresini ve ses dalgasını gösterir. Şeridin sağ bölümüne veya Wispr tuşuna dokunarak kayıt denetimlerini açın. Diktede şeritte “Dinliyor” görünür. **Notu bitir** yalnızca Wispr’ın toplantı kaydına ait bitirme düğmesi veya menü komutu doğrulandığında çalışır. Düğme bulunamazsa Mac’te etkin toplantı notunu açıp tekrar deneyin. **Duraklat** yalnızca bu komutu sunan sürümlerde görünür. Çarpı yalnızca denetimleri kapatır. Wispr’a tekrar dokunarak geri dönebilirsiniz. Hareketli çizgiler kayıt durumunu temsil eder, ses ölçümü yapmaz. Kayıt bitince **Kaldığım yere dön** ile panelin duraklattığı odak sayacını ve doğrulanabilen müziği sürdürebilirsiniz. Sadece aynı açık Spotify veya Apple Music oturumunda aynı parça ve konum doğrulanırsa müzik devam eder. Tarayıcı videosu kendiliğinden başlamaz.
 
 **Teams’e katılma.** Outlook’un Teams olarak işaretlediği toplantılar, başlamasına 5 dakika kala ana ekranın üst satırında görünür. Bitiş saati takvimdeki etkinliğin yüksekliğinden hesaplanır. Düğme planlanan bitişe kadar kalır. Süre okunamazsa başladıktan 5 dakika sonra gizlenir. Çakışma varsa **Seç** ile listeden seçim yapın. **Katıl** ön katılım ekranını açmayı dener. Doğrulanmış bağlantı bulunamazsa Outlook etkinliğinden veya Teams’ten devam edin. Son onayı Mac’te verirsiniz. Etkin görüşmede üst satır yerini Teams denetimlerine bırakır.
 
@@ -57,6 +62,8 @@ Servis kullanıcı oturumu açılınca otomatik başlar. Bağlantı sayfasını 
 ## Yerel veriler ve erişim
 
 Panel yerel ağda HTTP kullanır. Yalnızca güvendiğiniz ağda kullanın ve 47831 numaralı bağlantı noktasını internete açmayın. Eşleşmiş cihaz Mac’teki kısayolları çalıştırabilir. Erişimi Mac’teki bağlantı sayfasından kaldırabilirsiniz.
+
+Günlük sayaç dosyası `activity.json` yalnızca gün ve üç süre toplamını tutar. Tuş içeriği ve fare konumları okunmaz. Outlook’tan alınan bugünkü saatli etkinliklerin kısa başlıkları ile saatleri eşleşmiş ekrana iletilir ve sayaç dosyasına yazılmaz.
 
 Ayarlar ve eşleşme bilgileri `~/Library/Application Support/MasaPaneli/` altında tutulur. Codex göstergesi yerel oturum kayıtlarından durum ve kullanım ölçümlerini okur. Wispr göstergesi kayıt süresini belirlemek için yerel toplantı bilgilerini kullanabilir. Uygulama sürümleri ve izinler bu göstergelerin çalışmasını etkileyebilir.
 

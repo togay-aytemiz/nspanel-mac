@@ -56,7 +56,12 @@ func status(_ state: [String: Any]?) -> String {
     guard let state, state["kCGSSessionOnConsoleKey"] as? Bool == true,
           state["CGSSessionScreenIsLocked"] == nil || state["CGSSessionScreenIsLocked"] is Bool
     else { return #"{"locked":null}"# }
-    return #"{"locked":false}"#
+    // kCGAnyInputEventType is a C macro. Read only time since hardware input,
+    // without installing an event tap or inspecting any individual event.
+    guard let anyInput = CGEventType(rawValue: UInt32.max) else { return #"{"locked":false}"# }
+    let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
+    guard idle.isFinite, idle >= 0 else { return #"{"locked":false}"# }
+    return #"{"locked":false,"idleSeconds":\#(idle)}"#
 }
 
 func run(_ arguments: [String]) -> String {

@@ -14,6 +14,9 @@ let now=Date.UTC(2026,11,18,6,39)
 const minute=60000
 const future=now+21*minute
 const info={locked:false,teams:{badge:3},calendar:{status:'ok',start:future,meetings:[],badge:2},wispr:{status:'idle'},codex:{counts:{ready:1,busy:2},quota:{remaining:74,resetsAt:now+86400000}}}
+info.day={focus:135*minute,meeting:90*minute,rest:20*minute,mode:'focus',elapsed:0}
+info.calendar.agenda=[{title:'Ürün toplantısı',start:future,end:future+30*minute},
+ {title:'Tasarım ekibi',start:future+90*minute,end:future+135*minute}]
 const calls=[]
 const live={state:()=>info,panelState:()=>{info.wispr.at=now;return info},join:id=>{calls.push(id);return 'teams'}}
 const server=createMasa({directory,apps,initialConfig,live,now:()=>now,runMac:async action=>{
@@ -40,18 +43,7 @@ try{
   const tap=s=>p.locator(s).tap()
   const sync=async()=>{await p.evaluate(()=>sync(true)); await p.waitForTimeout(80)}
   const read=async()=>await(await fetch(origin+'/api/state')).json()
-  const focus='#keys [data-icon=timer]',cup='#keys [data-icon=cup]',wispr='#keys [data-icon=wispr]'
-  const press=async s=>{
-   const box=await p.locator(s).boundingBox()
-   const client=await p.context().newCDPSession(p)
-   const point={x:box.x+box.width/2,y:box.y+box.height/2}
-   await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]})
-   await p.waitForTimeout(680)
-   await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
-   await client.detach()
-   await p.waitForTimeout(150)
-   await show('#presets')
-  }
+  const focus='#keys [data-icon=timer]',wispr='#keys [data-icon=wispr]'
   await p.goto(origin+'/')
   await p.locator('summary').click()
   await p.fill('#playlist','https://open.spotify.com/playlist/'+'a'.repeat(22))
@@ -62,17 +54,30 @@ try{
   await p.getByText('Odak müziği kapalı.').waitFor()
   await p.goto(origin+'/panel')
   await show(focus)
-  for(const icon of ['timer','cup','away']){
+  assert.deepEqual(await p.locator('#keys button').evaluateAll(list=>list.map(b=>b.dataset.icon)),
+    ['teams','outlook','codex','wispr','timer','away'])
+  assert.equal(await p.locator('#dayTitle').innerText(),'Ürün toplantısı')
+  assert.equal(await p.locator('#dayCount').innerText(),'2')
+  assert.equal(await p.locator('#focusTotal').innerText(),'2s 15d')
+  await tap('#rings');await show('#today')
+  assert.equal(await p.locator('#agenda>div').count(),2)
+  await tap('#closeSheet')
+  for(const icon of ['timer','away']){
    const image=p.locator('#keys [data-icon='+icon+'] img')
    await image.evaluate(img=>img.decode())
    assert.ok(await image.isVisible())
   }
-  assert.equal(await p.locator(focus+' span').textContent(),'Odak · 16 dk')
-  await tap(focus);await show(focus+'.timed')
+  assert.equal(await p.locator(focus+' span').textContent(),'Odak / Mola')
+  await tap(focus);await show('#durations')
+  assert.equal(await p.locator('#focusTimes button').count(),4)
+  assert.equal(await p.locator('#restTimes button').count(),3)
+  await tap('#focusTimes button:nth-child(2)');await show(focus+'.timed')
   assert.ok(await p.locator(focus+' img').isHidden())
   assert.ok(await p.locator(focus+' .miniDial').isVisible())
-  assert.equal((await read()).timer.total,16*minute)
-  await tap(wispr);await show('#recording')
+  assert.equal((await read()).timer.total,25*minute)
+  await tap(wispr);await show('#dayStrip[data-mode=notetaker]')
+  assert.ok(await p.locator('#sheet').isHidden())
+  await tap('#dayBody');await show('#recording')
   assert.equal(await p.locator('#sheetTitle').innerText(),'Toplantı notu')
   assert.equal((await read()).timer.pausedBy,'wispr')
   await tap('#holdNote');await show('#sheet.paused')
@@ -89,21 +94,20 @@ try{
   assert.equal(calls.at(-1),'restoreAudio')
   await p.evaluate(()=>dismissToast())
   await p.waitForTimeout(280)
-  // Releasing the hold must not tap the preset now under the finger.
+  // Reopening the combined menu never starts a new timer by itself.
   const prev=posts.length
-  await press(focus)
+  await tap(focus);await show('#durations')
   assert.equal(posts.length,prev)
-  await tap('#presets button:last-child')
+  await tap('#focusTimes button:last-child')
   await p.waitForTimeout(260)
   assert.equal((await read()).timer.total,60*minute)
-  await press(cup)
-  await tap('#presets button:nth-child(2)')
+  await tap(focus);await show('#durations')
+  await tap('#restTimes button:nth-child(2)')
   await p.waitForTimeout(260)
   assert.equal((await read()).timer.total,10*minute)
-  assert.ok(await p.locator(focus+' img').isVisible())
-  assert.ok(await p.locator(cup+' img').isHidden())
-  assert.ok(await p.locator(cup+' .miniDial').isVisible())
-  await tap(cup);await show('#timer')
+  assert.equal((await read()).timer.kind,'break')
+  assert.ok(await p.locator(focus+' .miniDial').isVisible())
+  await tap(focus);await tap('#currentTimer');await show('#timer')
   assert.equal(await p.locator('#mode').textContent(),'Mola')
   await tap('#reset');await show('#deck')
   now=future-5*minute
@@ -124,9 +128,9 @@ try{
   await tap('#upcoming');await show('#meetingList')
   await tap('#meetingList button:nth-child(2)');await p.waitForTimeout(220)
   assert.deepEqual(calls.slice(-2),['quiet',b.id])
-  info.wispr.status='dictation';await sync()
+  info.wispr.status='dictation';await sync();await show('#dayStrip[data-mode=dictation]')
   const n=posts.length;await tap(wispr);await p.waitForTimeout(100);assert.equal(posts.length,n)
-  info.wispr.status='notetaker';await sync();await show('#recording')
+  info.wispr.status='notetaker';await sync();await tap(wispr);await show('#recording')
   // A recording already in progress must yield to the Teams remote.
   const meeting={active:true,session:'test-call',muted:true,camera:false,sharing:false,
    controls:['mic','camera','share','leave']}
@@ -218,8 +222,12 @@ try{
   })
   info.wispr={status:'notetaker',elapsedMs:120000}
   await p.goto(origin+'/panel')
-  await show('#recording')
+  await show('#dayWave')
   const bars=selector=>p.locator(selector+' i').evaluateAll(list=>list.map(i=>i.getBoundingClientRect().height))
+  const stripWave=await bars('#dayWave')
+  await p.waitForTimeout(320)
+  assert.notDeepEqual(await bars('#dayWave'),stripWave)
+  await tap('#dayBody');await show('#recording')
   const wave=await bars('#wave')
   await p.waitForTimeout(320)
   assert.notDeepEqual(await bars('#wave'),wave,'note wave should move on legacy WebViews')

@@ -65,7 +65,7 @@ JS
   if /usr/sbin/lsof -nP -iTCP:47831 -sTCP:LISTEN >/dev/null 2>&1; then
     echo "47831 bağlantı noktası kullanımda. Önce eski servisi kapat."; exit 1
   fi
-  cp server.mjs mac.mjs defaults.mjs live.mjs codex-status.mjs "$runtime/app/"
+  cp server.mjs mac.mjs defaults.mjs live.mjs codex-status.mjs activity.mjs agenda.mjs "$runtime/app/"
   /usr/bin/ditto web "$runtime/app/web"
   chmod 600 "$tmp"
   mv -f "$tmp" "$plist"

@@ -79,6 +79,17 @@ func displayTitle(_ title:String) -> String {
     }
     return String(title.prefix(100))
 }
+// A day-strip entry is display-only. Keep just the subject before Outlook's
+// location separator and never attach event handles, IDs or invitation links.
+func agendaEntry(_ label:String, start:Date, end:Date?, now:Date) -> [String:Any]? {
+    guard let end, end > now, start < end, end.timeIntervalSince(start) < 86400,
+          Calendar.current.isDate(start,inSameDayAs:now), !canceled(label) else {return nil}
+    let subject=label.prefix { !$0.isNewline && $0 != "," && $0 != ";" }.trimmingCharacters(in:.whitespacesAndNewlines)
+    let privateText = #"(?i)://|msteams:|mailto:|tel:|data:|www\.|@|[/\\]|\p{C}|\d{8,}|\.[\p{L}]{2,}|\d+\.\d+\.\d+\.\d+"#
+    let unsafe=subject.isEmpty || subject.range(of:privateText,options:.regularExpression) != nil
+    return ["start":milliseconds(start),"end":milliseconds(end),
+            "title":unsafe ? "Etkinlik" : String(subject.prefix(64))]
+}
 func meetingID(_ label:String,_ date:Date) -> String {
     let data=Data("\(milliseconds(date))\n\(label)".utf8)
     return SHA256.hash(data:data).prefix(16).map{String(format:"%02x",$0)}.joined()
@@ -294,9 +305,10 @@ func prepareCalendar() {
 }
 func readOutlook(join:String?=nil)->[String:Any] {
     func absent(_ status:String)->[String:Any] {
-        join==nil ? ["status":status,"meetings":[]] : reply(status)
+        join==nil ? ["status":status,"meetings":[],"agenda":[]] : reply(status)
     }
     var candidates=[Candidate]()
+    var agenda=[[String:Any]]()
     guard AXIsProcessTrusted() else{return absent("permission")}
     guard let app=NSRunningApplication.runningApplications(withBundleIdentifier:appID).first else{return absent("closed")}
     let root=AXUIElementCreateApplication(app.processIdentifier)
@@ -325,7 +337,8 @@ func readOutlook(join:String?=nil)->[String:Any] {
                         for day in children(doc).prefix(14) where role(day)=="AXGroup" {
                             guard let date=dateOfColumn(desc(day)),let bounds=frame(day) else{continue}
                             grid=true
-                            if cal.isDate(date,inSameDayAs:now){today=true}
+                            let isToday=cal.isDate(date,inSameDayAs:now)
+                            if isToday{today=true}
                             if date<cal.startOfDay(for:now.addingTimeInterval(-300)){continue}
                             for event in children(day).prefix(64) where role(event)=="AXButton" {
                                 guard let rect=frame(event),let time=timeInDay(date,bounds,rect) else{continue}
@@ -333,6 +346,9 @@ func readOutlook(join:String?=nil)->[String:Any] {
                                 if time<=now && !nearStart(time,now:now,end:end){continue}
                                 let label=desc(event)
                                 if canceled(label){continue}
+                                if join==nil, isToday, let entry=agendaEntry(label,start:time,end:end,now:now) {
+                                    agenda.append(entry)
+                                }
                                 if time>now && (start==nil || time<start!){start=time}
                                 if nearStart(time,now:now,end:end),let title=teamsTitle(label) {
                                     candidates.append(Candidate(label:label,title:title,date:time,event:event,win:win,end:end))
@@ -353,7 +369,8 @@ func readOutlook(join:String?=nil)->[String:Any] {
     let ms=today ? start.map{Int64($0.timeIntervalSince1970*1000)} : nil
     return ["status":today ? "ok" : grid ? "otherWeek":"noWindow",
             "canPrepare":!grid && !app.isActive && !app.isHidden && !wins.contains(where:isCalendarWindow),
-            "start":ms as Any,"badge":badge as Any,"inbox":!inboxCounts.isEmpty,"meetings":unique.map{$0.json}]
+            "start":ms as Any,"badge":badge as Any,"inbox":!inboxCounts.isEmpty,
+            "agenda":agenda,"meetings":unique.map{$0.json}]
 }
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(),0.1)
 let args=Array(CommandLine.arguments.dropFirst())
