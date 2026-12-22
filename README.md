@@ -29,9 +29,9 @@ Görsellerdeki bildirimler, kota ve toplantı süreleri örnek veridir.
 
 **Günlük süreler.** Yeşil halka tahmini odak süresini, mor halka görüşmeleri, turuncu halka molaları gösterir. Halkalar aynı ölçeği kullanır. En uzun süre üç saati geçince ölçek tam saatlere genişler. Ayrıntıyı açınca ölçeği görebilirsiniz.
 
-- Mac kilidi açıkken son iki dakika içinde klavye veya işaretçi kullanıldıysa o aralık odak sayılır. Dikte de odak sayılır. Bu bir etkinlik tahminidir. Okurken uzun süre giriş yapmazsanız süre eksik, kişisel kullanımda fazla çıkabilir.
+- Mac’in kilidi açıkken klavye veya işaretçi kullanımından sonraki ilk 4 dakika odak sayılır. Ardından otomatik mola başlar. Tekrar yazdığınızda veya işaretçiyi hareket ettirdiğinizde odak devam eder. Örneğin 10 dakikalık hareketsizlikte 4 dakika odak, 6 dakika mola kaydedilir. Dikte odak sayılır. Bu bir tahmindir. Uzun okumalar da mola sayılabilir.
 - Aktif Teams görüşmesi veya Wispr toplantı notu diğer sayaçların önüne geçer. İkisi birlikteyken aynı dakika bir kez sayılır. Takvimde bir etkinliğin bulunması süreyi artırmaz. Duraklatılmış not tek başına toplantı sayılmaz.
-- **Odak / Mola** ile 15, 25, 45 veya 60 dakikalık odak ya da 5, 10 veya 15 dakikalık mola seçin. Aktif sayaç boşta kalma kuralının önüne geçer. Mola süresi yalnızca mola sayacı çalışırken birikir. Yeni bir seçim açık sayacın yerini alır.
+- **Odak / Mola** ile 15, 25, 45 veya 60 dakikalık odak ya da 5, 10 veya 15 dakikalık mola seçin. Aktif sayaç boşta kalma kuralının önüne geçer. Yeni bir seçim açık sayacın yerini alır.
 - Kurulumdan itibaren Mac servisi sayar. Ekran kapalıyken de yaklaşık on saniyede bir örnek alır. Kilitli süre ve 30 saniyeyi aşan kesintiler sayılmaz. Toplamlar Mac’in yerel saatiyle gece yarısında sıfırlanır.
 
 **Odak müziği.** Mac’teki bağlantı sayfasının Odak müziği bölümüne isteğe bağlı bir Spotify çalma listesi bağlantısı kaydedebilirsiniz. Liste yalnızca Spotify zaten açıksa denenir. Alanı boş bırakırsanız müzik başlatılmaz. Sistem bildirim ayarları değişmez.

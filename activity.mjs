@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 
-const idleLimit=120000, maxGap=30000, checkpoint=10000
+const idleLimit=4*60*1000, maxGap=30000, checkpoint=10000
 const blank=()=>({focus:0,meeting:0,rest:0})
 
 function observation(now,info,timer){
@@ -11,11 +11,11 @@ function observation(now,info,timer){
   if(info.teams?.active===true||status==='notetaker')return {mode:'meeting'}
   const idle=info.idleSeconds
   const autoUntil=status==='dictation'?Infinity:
-    Number.isFinite(idle)&&idle>=0?now+idleLimit-Math.round(idle*1000):now
+    Number.isFinite(idle)&&idle>=0?now+idleLimit-Math.round(idle*1000):null
   if(timer?.end>now&&['break','focus'].includes(timer.kind)){
     return {mode:timer.kind==='break'?'rest':'focus',end:timer.end,autoUntil}
   }
-  return {mode:autoUntil>now?'focus':'idle',autoUntil}
+  return {mode:autoUntil===null?'idle':autoUntil>now?'focus':'rest',autoUntil}
 }
 
 // Store one local day's totals only. Never restore a running interval after restart.
@@ -70,15 +70,23 @@ export function createActivity(directory){
       if(previous.mode==='meeting'){
         charge('meeting',from,now)
       }else{
-        // Split at a timer's exact end, then at the two-minute inactivity boundary.
+        // A manual timer takes priority until its exact end.
         if(previous.end>from){
           const end=Math.min(now,previous.end)
           charge(previous.mode,from,end)
           from=end
         }
-        const until=Math.min(now,previous.autoUntil)
-        charge('focus',from,until)
-        charge('idle',Math.max(from,until),now)
+        if(previous.autoUntil===null){
+          charge('idle',from,now)
+        }else{
+          // Split at the inactivity threshold and, if observed, the return to input.
+          const until=Math.min(now,previous.autoUntil)
+          const input=Number.isFinite(current.autoUntil)?current.autoUntil-idleLimit:null
+          const resume=input!==null&&input>previous.at?input:now
+          charge('focus',from,until)
+          charge('rest',Math.max(from,until),resume)
+          charge('focus',Math.max(from,until,resume),now)
+        }
       }
     }
     enter(current.mode,now)
